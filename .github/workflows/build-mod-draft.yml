@@ -22,6 +22,17 @@ on:
                 description: Require the full Windows installer for this update
                 type: boolean
                 default: false
+    workflow_call:
+        inputs:
+            mod_version:
+                type: string
+                required: true
+            auto_patch_base_tag:
+                type: string
+                required: true
+            auto_patch_yandex_version:
+                type: string
+                required: true
 
 permissions:
     contents: write
@@ -38,6 +49,7 @@ jobs:
             - name: Checkout selected commit
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  fetch-depth: ${{ inputs.auto_patch_base_tag != '' && '0' || '1' }}
                   persist-credentials: false
 
             - name: Set up Node.js
@@ -84,8 +96,16 @@ jobs:
                   OVERTONE_FFMPEG_SOURCE: ${{ inputs.ffmpeg_source }}
                   OVERTONE_FFMPEG_API_TOKEN: ${{ github.token }}
                   OVERTONE_ELECTRON_SMOKE_TEST: ${{ inputs.smoke_test }}
-                  OVERTONE_FORCE_FULL_INSTALLER: ${{ inputs.force_full_installer }}
+                  OVERTONE_FORCE_FULL_INSTALLER: ${{ inputs.force_full_installer || inputs.auto_patch_base_tag != '' }}
               run: node toolset/ci/build-mod-draft.js
+
+            - name: Verify automatic patch renderer
+              if: inputs.auto_patch_base_tag != ''
+              env:
+                  PATCH_YANDEX_VERSION: ${{ inputs.auto_patch_yandex_version }}
+                  PATCH_VERSION: ${{ inputs.mod_version }}
+                  PATCH_ZIP: ${{ steps.build.outputs.zip }}
+              run: node toolset/ci/auto-stable-patch.js verify
 
             - name: Upload portable ZIP
               id: portable_artifact
@@ -170,3 +190,15 @@ jobs:
                   "[Скачать установщик из GitHub Actions]($env:INSTALLER_ARTIFACT_URL)" >> $env:GITHUB_STEP_SUMMARY
                   "[Скачать ZIP из GitHub Actions]($env:PORTABLE_ARTIFACT_URL)" >> $env:GITHUB_STEP_SUMMARY
                   "[Скачать контрольные суммы из GitHub Actions]($env:CHECKSUM_ARTIFACT_URL)" >> $env:GITHUB_STEP_SUMMARY
+
+            - name: Publish verified stable patch
+              if: inputs.auto_patch_base_tag != ''
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+                  PATCH_BASE_TAG: ${{ inputs.auto_patch_base_tag }}
+                  PATCH_YANDEX_VERSION: ${{ inputs.auto_patch_yandex_version }}
+                  PATCH_VERSION: ${{ inputs.mod_version }}
+                  PATCH_ZIP: ${{ steps.build.outputs.zip }}
+                  PATCH_INSTALLER: ${{ steps.build.outputs.installer }}
+                  PATCH_DRAFT_TAG: ${{ steps.build.outputs.tag }}
+              run: node toolset/ci/auto-stable-patch.js publish

@@ -1,0 +1,60 @@
+name: Overtone stable patch
+
+on:
+    schedule:
+        - cron: '23 */6 * * *'
+    workflow_dispatch:
+
+concurrency:
+    group: overtone-stable-patch
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+jobs:
+    detect:
+        name: Check Yandex Music stable channel
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        outputs:
+            version: ${{ steps.detect.outputs.version }}
+            yandex_version: ${{ steps.detect.outputs.yandex_version }}
+            base_tag: ${{ steps.detect.outputs.base_tag }}
+        steps:
+            - name: Checkout stable source
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Set up Node.js
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 24
+                  check-latest: true
+                  package-manager-cache: false
+
+            - name: Install locked toolset dependencies
+              run: |
+                  corepack enable
+                  yarn install --immutable --mode=skip-build
+
+            - name: Plan stable patch
+              id: detect
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+              run: node toolset/ci/auto-stable-patch.js detect
+
+    release:
+        name: Build and publish verified patch
+        needs: detect
+        if: needs.detect.outputs.version != ''
+        permissions:
+            contents: write
+        uses: ./.github/workflows/build-mod-draft.yml
+        with:
+            mod_version: ${{ needs.detect.outputs.version }}
+            auto_patch_base_tag: ${{ needs.detect.outputs.base_tag }}
+            auto_patch_yandex_version: ${{ needs.detect.outputs.yandex_version }}

@@ -81,12 +81,40 @@ function reportParking(state: UnknownRecord) {
     window.nativeAudioOutput?.reportWasapiExclusiveAudioParking?.(state);
 }
 
+function forgetContext(context: AudioContext) {
+    audioState.contexts.delete(context);
+    audioState.originalSinkIds.delete(context);
+    audioState.muteGainByContext.delete(context);
+
+    for (const source of audioState.graphConnections.keys()) {
+        if (source.context === context) {
+            audioState.graphConnections.delete(source);
+        }
+    }
+
+    audioState.mutedConnections = audioState.mutedConnections.filter(
+        (connection) => connection.source.context !== context,
+    );
+}
+
 function registerContext(context: RuntimeAudioContext | undefined) {
-    if (!context || typeof context !== 'object') {
+    if (!context || typeof context.close !== 'function' || context.state === 'closed') {
         return;
     }
 
-    audioState.contexts.add(context);
+    if (!audioState.contexts.has(context)) {
+        audioState.contexts.add(context);
+
+        const onStateChange = () => {
+            if (context.state === 'closed') {
+                context.removeEventListener('statechange', onStateChange);
+                forgetContext(context);
+            }
+        };
+
+        context.addEventListener('statechange', onStateChange);
+    }
+
     rememberContextSinkId(context);
     void applyContextSinkId(context).catch((error: unknown) => {
         console.warn('[PulseSync] Failed to park a new WebAudio context for WASAPI exclusive:', error);
@@ -173,7 +201,7 @@ async function syncWebAudioSink() {
             return true;
         }
 
-        audioState.contexts.delete(context);
+        forgetContext(context);
 
         return false;
     });
@@ -256,21 +284,52 @@ export function syncWasapiAudioParking(state: Record<string, any> | null) {
         });
 }
 
-function rememberConnection(source: AudioNode, args: any[]) {
-    const destination = args[0] as AudioNode | undefined;
+function getOutputConnection(source: AudioNode, args: any[]): AudioConnection | undefined {
+    const [destination, output, input] = args;
+    const context = source.context as RuntimeAudioContext;
 
-    if (!source || !destination || typeof source !== 'object' || typeof destination !== 'object') {
+    if (typeof context.close !== 'function' || context.state === 'closed' || destination !== context.destination) {
         return;
     }
 
-    registerContext(source.context as RuntimeAudioContext);
-    registerContext(destination.context as RuntimeAudioContext);
+    return {
+        source,
+        destination,
+        output: typeof output === 'number' ? output : 0,
+        input: typeof input === 'number' ? input : 0,
+    };
+}
 
+function rememberConnection(connection: AudioConnection) {
+    const { source, destination, output, input } = connection;
     const records = audioState.graphConnections.get(source) ?? [];
 
-    records.push({ source, destination, args });
-    audioState.graphConnections.set(source, records);
-    audioState.graphNodes.add(source);
+    if (
+        !records.some(
+            (record) => record.destination === destination && record.output === output && record.input === input,
+        )
+    ) {
+        records.push(connection);
+        audioState.graphConnections.set(source, records);
+    }
+}
+
+function matchesDisconnect(connection: AudioConnection, args: any[]) {
+    if (!args.length) {
+        return true;
+    }
+
+    const { destination, output, input } = connection;
+
+    if (typeof args[0] === 'number') {
+        return args[0] === output;
+    }
+
+    return (
+        args[0] === destination &&
+        (args.length < 2 || (args[1] ?? 0) === output) &&
+        (args.length < 3 || (args[2] ?? 0) === input)
+    );
 }
 
 function forgetConnections(source: AudioNode, args: any[]) {
@@ -280,27 +339,13 @@ function forgetConnections(source: AudioNode, args: any[]) {
         return;
     }
 
-    if (!args.length) {
-        return void audioState.graphConnections.set(source, []);
+    const remaining = records.filter((record) => !matchesDisconnect(record, args));
+
+    if (remaining.length) {
+        audioState.graphConnections.set(source, remaining);
+    } else {
+        audioState.graphConnections.delete(source);
     }
-
-    if (typeof args[0] === 'number') {
-        return;
-    }
-
-    audioState.graphConnections.set(
-        source,
-        records.filter((record) => record.destination !== args[0]),
-    );
-}
-
-function isAudioDestination(source: AudioNode, destination: unknown): destination is AudioDestinationNode {
-    return Boolean(
-        destination &&
-        typeof destination === 'object' &&
-        ((typeof AudioDestinationNode !== 'undefined' && destination instanceof AudioDestinationNode) ||
-            destination === source.context.destination),
-    );
 }
 
 function getMuteGain(context: BaseAudioContext) {
@@ -322,16 +367,20 @@ function getMuteGain(context: BaseAudioContext) {
     return gain;
 }
 
-function routeThroughMute(source: AudioNode, args: any[], disconnectOriginal = true) {
-    const destination = args[0];
+function routeThroughMute(connection: AudioConnection, disconnectOriginal: boolean) {
+    const { source, destination, output, input } = connection;
 
-    if (!isAudioDestination(source, destination) || audioState.muteGainNodes.has(source as GainNode)) {
+    if (audioState.muteGainNodes.has(source as GainNode)) {
         return false;
     }
 
     if (
         audioState.mutedConnections.some(
-            (connection) => connection.source === source && connection.destination === destination,
+            (other) =>
+                other.source === source &&
+                other.destination === destination &&
+                other.output === output &&
+                other.input === input,
         )
     ) {
         return true;
@@ -350,26 +399,27 @@ function routeThroughMute(source: AudioNode, args: any[], disconnectOriginal = t
         return false;
     }
 
-    const output = typeof args[1] === 'number' ? args[1] : 0;
-    const input = typeof args[2] === 'number' ? args[2] : 0;
-
-    if (disconnectOriginal) {
-        try {
-            disconnect.apply(source, args);
-        } catch {
-            try {
-                disconnect.call(source, destination);
-            } catch {}
-        }
+    try {
+        connect.call(muteGain, destination, 0, input);
+    } catch {
+        return false;
     }
+
+    const muted = { ...connection, muteGain };
 
     try {
         connect.call(source, muteGain, output, 0);
-        connect.call(muteGain, destination, 0, input);
-        audioState.mutedConnections.push({ source, destination, args, muteGain, output, input });
+
+        if (disconnectOriginal) {
+            disconnect.call(source, destination, output, input);
+        }
+
+        audioState.mutedConnections.push(muted);
 
         return true;
     } catch {
+        unrouteMuted(muted, false);
+
         return false;
     }
 }
@@ -383,20 +433,28 @@ function unrouteMuted(connection: MutedAudioConnection, restoreOriginal = true) 
     }
 
     try {
-        disconnect.call(connection.source, connection.muteGain);
+        disconnect.call(connection.source, connection.muteGain, connection.output, 0);
     } catch {}
 
-    try {
-        disconnect.call(connection.muteGain, connection.destination);
-    } catch {}
+    if (
+        !audioState.mutedConnections.some(
+            (other) =>
+                other.muteGain === connection.muteGain &&
+                other.destination === connection.destination &&
+                other.input === connection.input,
+        )
+    ) {
+        try {
+            disconnect.call(connection.muteGain, connection.destination, 0, connection.input);
+        } catch {}
+    }
 
     if (!restoreOriginal) {
         return;
     }
 
     try {
-        connect.apply(connection.source, connection.args);
-        rememberConnection(connection.source, connection.args);
+        connect.call(connection.source, connection.destination, connection.output, connection.input);
     } catch {}
 }
 
@@ -410,7 +468,7 @@ function removeMutedConnections(source: AudioNode, args: any[]) {
             continue;
         }
 
-        if (args.length && args[0] && connection.destination !== args[0] && connection.muteGain !== args[0]) {
+        if (!matchesDisconnect(connection, args)) {
             continue;
         }
 
@@ -438,15 +496,17 @@ export function installWebAudioGraphMonitor() {
     window.__pulseSyncYandexStationOriginalAudioNodeConnect = originalConnect;
     window.__pulseSyncYandexStationOriginalAudioNodeDisconnect = originalDisconnect;
     window.AudioNode.prototype.connect = function (this: AudioNode, ...args: any[]) {
-        if (isGainMuted() && routeThroughMute(this, args, false)) {
-            rememberConnection(this, args);
+        const connection = getOutputConnection(this, args);
+        const result =
+            connection && isGainMuted() && routeThroughMute(connection, false)
+                ? connection.destination
+                : originalConnect.apply(this, args);
 
-            return args[0];
+        registerContext(this.context as RuntimeAudioContext);
+
+        if (connection) {
+            rememberConnection(connection);
         }
-
-        const result = originalConnect.apply(this, args);
-
-        rememberConnection(this, args);
 
         return result;
     } as typeof AudioNode.prototype.connect;
@@ -476,10 +536,8 @@ export function syncLocalAudioGainMute() {
         return;
     }
 
-    audioState.graphNodes.forEach((source) => {
-        (audioState.graphConnections.get(source) ?? []).forEach((connection: AudioConnection) =>
-            routeThroughMute(source, connection.args, true),
-        );
+    audioState.graphConnections.forEach((connections) => {
+        connections.forEach((connection) => routeThroughMute(connection, true));
     });
 }
 

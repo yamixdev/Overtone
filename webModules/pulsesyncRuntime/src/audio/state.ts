@@ -1,20 +1,18 @@
 export type AudioConnection = {
     source: AudioNode;
-    destination: AudioNode;
-    args: any[];
+    destination: AudioDestinationNode;
+    output: number;
+    input: number;
 };
 
 export type MutedAudioConnection = AudioConnection & {
     muteGain: GainNode;
-    output: number;
-    input: number;
 };
 
 export type AudioSinkId = string | { type: 'none' };
 
 export const audioState = {
-    graphConnections: new WeakMap<AudioNode, AudioConnection[]>(),
-    graphNodes: new Set<AudioNode>(),
+    graphConnections: new Map<AudioNode, AudioConnection[]>(),
     muteGainByContext: new WeakMap<BaseAudioContext, GainNode>(),
     muteGainNodes: new WeakSet<GainNode>(),
     mutedConnections: [] as MutedAudioConnection[],

@@ -56,6 +56,16 @@ function parseSettingsDeeplink(value: unknown): SettingsDeeplink | null {
 }
 
 function SettingsPane({ active, children }: SettingsPaneProps) {
+    const [hasOpened, setHasOpened] = useState(active);
+
+    if (!hasOpened) {
+        if (!active) {
+            return null;
+        }
+
+        setHasOpened(true);
+    }
+
     return (
         <div className={styles.sectionPane} hidden={!active}>
             {children}

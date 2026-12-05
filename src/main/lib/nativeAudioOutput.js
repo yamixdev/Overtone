@@ -29,6 +29,7 @@ const logger = new Logger('NativeAudioOutput');
 const sources = new Map();
 const chunkStats = new Map();
 const yaspPreloadedStreams = new Map();
+let yaspPreloadExpiryTimer;
 const nativeAudioOutputEvents = new EventEmitter();
 const YASP_AUDIO_FORMAT_CHANGED_EVENT = 'yaspAudioFormatChanged';
 const WASAPI_EXCLUSIVE_OUTPUT_STATE_CHANGED_EVENT = 'wasapiExclusiveOutputStateChanged';
@@ -532,7 +533,7 @@ const getYaspPreloadTarget = (format, playerState = lastWasapiExclusivePlayerSta
 
 const pruneYaspPreloadedStreams = (now = Date.now()) => {
     for (const [identity, entry] of yaspPreloadedStreams) {
-        if (now - entry.updatedAt > YASP_WASAPI_PRELOAD_TTL_MS) {
+        if (now - entry.updatedAt >= YASP_WASAPI_PRELOAD_TTL_MS) {
             yaspPreloadedStreams.delete(identity);
         }
     }
@@ -544,6 +545,21 @@ const pruneYaspPreloadedStreams = (now = Date.now()) => {
         }
         yaspPreloadedStreams.delete(oldest[0]);
     }
+};
+
+const scheduleYaspPreloadExpiry = (now) => {
+    if (yaspPreloadExpiryTimer || !yaspPreloadedStreams.size) return;
+    let earliestExpiry = Infinity;
+    for (const entry of yaspPreloadedStreams.values()) {
+        earliestExpiry = Math.min(earliestExpiry, entry.updatedAt + YASP_WASAPI_PRELOAD_TTL_MS);
+    }
+    yaspPreloadExpiryTimer = setTimeout(() => {
+        yaspPreloadExpiryTimer = undefined;
+        const now = Date.now();
+        pruneYaspPreloadedStreams(now);
+        scheduleYaspPreloadExpiry(now);
+    }, Math.max(1, earliestExpiry - now));
+    yaspPreloadExpiryTimer.unref();
 };
 
 const cacheYaspPreloadedChunk = (format, chunkBuffer, options = {}) => {
@@ -579,6 +595,7 @@ const cacheYaspPreloadedChunk = (format, chunkBuffer, options = {}) => {
         entry.targetPlayerTrackId ??= preloadTarget?.trackId ?? null;
         entry.updatedAt = now;
     }
+    scheduleYaspPreloadExpiry(now);
 
     const chunkMeta = options.chunkMeta && typeof options.chunkMeta === 'object' ? options.chunkMeta : {};
     const mp4ChunkInfo = options.mp4ChunkInfo && typeof options.mp4ChunkInfo === 'object' ? options.mp4ChunkInfo : {};

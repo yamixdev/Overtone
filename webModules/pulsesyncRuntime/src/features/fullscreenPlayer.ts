@@ -6,7 +6,7 @@ export function getFullscreenPlayerSnapshot(): FullscreenPlayerSnapshot {
 
     return {
         available: Boolean(player),
-        isOpen: player?.modal?.isOpened === true,
+        isOpen: (player?.isOpened ?? player?.modal?.isOpened) === true,
         mode: player?.mode === 'syncLyrics' ? 'lyrics' : player?.isPlayQueueMode ? 'queue' : 'cover',
     };
 }
@@ -65,11 +65,13 @@ export function openFullscreenPlayer(mode: FullscreenPlayerMode = 'cover'): bool
 export function closeFullscreenPlayer(): boolean {
     const player = getNativePlayerRoot()?.store.fullscreenPlayer;
 
-    if (!player) {
+    const modal = typeof player?.close === 'function' ? player : player?.modal;
+
+    if (!modal) {
         return false;
     }
 
-    player.modal.close();
+    modal.close();
 
     return true;
 }

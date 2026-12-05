@@ -125,7 +125,7 @@
                             spectrumSnapshot,
                         );
                         let rms = S.analyser.getRMS(volumeCompensation),
-                            rmsAlt = S.analyser.getRMSAlt(volumeCompensation),
+                            rmsAlt = S.analyser.getRMSAlt(volumeCompensation, spectrumSnapshot?.frequencies),
                             measuredEnergy = 0.7 * rms + 0.3 * rmsAlt,
                             rawEnergy = Number.isFinite(measuredEnergy) ? Math.max(0, measuredEnergy) : 0,
                             useSmoothing = window.VIBE_ANIMATION_SMOOTH_DYNAMIC_ENERGY?.() ?? false,
@@ -313,7 +313,9 @@
                         ? (0, a.jsx)(b.VibeWidgetFallbackAnimation, { ref: d, className: _, appearance: r })
                         : (0, a.jsx)('div', {
                               ref: d,
-                              className: (0, g.$)(m().root, _),
+                              // for PulseSync: BEGIN keep the restored canvas visible without the opening transition
+                              className: (0, g.$)(m().root, _, { [m().root_visible]: e.skipAppear }),
+                              // for PulseSync: END keep the restored canvas visible without the opening transition
                               'data-test-id': v.Kq.vibeAnimation.VIBE_ANIMATION,
                               children: (0, a.jsx)('canvas', { ref: E }),
                           });
@@ -327,19 +329,32 @@
                         [v, A] = (0, l.useState)(!1),
                         { settings: p } = (0, c.g)();
                     (0, f.f)();
+                    // for PulseSync: BEGIN release the decorative wave while the window is hidden
+                    const [waveLifecycle, setWaveLifecycle] = (0, l.useState)(() => (document.hidden ? 'released' : 'initial'));
                     let x = (0, s.c)(() => {
                         A('visible' === document.visibilityState);
                     });
-                    (0, l.useEffect)(
-                        () => (
-                            x(),
-                            document.addEventListener('visibilitychange', x),
-                            () => {
-                                document.removeEventListener('visibilitychange', x);
+                    (0, l.useEffect)(() => {
+                        let releaseTimer;
+                        const syncVisibility = () => {
+                            clearTimeout(releaseTimer);
+                            x();
+                            if (!document.hidden) {
+                                setWaveLifecycle((state) => (state === 'released' ? 'restored' : state));
+                                return;
                             }
-                        ),
-                        [x],
-                    );
+                            releaseTimer = setTimeout(() => {
+                                if (document.hidden) setWaveLifecycle('released');
+                            }, 3000);
+                        };
+                        syncVisibility();
+                        document.addEventListener('visibilitychange', syncVisibility);
+                        return () => {
+                            clearTimeout(releaseTimer);
+                            document.removeEventListener('visibilitychange', syncVisibility);
+                        };
+                    }, [x]);
+                    // for PulseSync: END release the decorative wave while the window is hidden
                     let h = p.isLiteVersionModeEnabled,
                         { isFallback: V, vibeAnimationState: k } = (0, _.I)({ isEnabled: v }),
                         E = V || h || 'undefined' == typeof Worker,
@@ -356,13 +371,23 @@
                                       // for PulseSync: BEGIN forward the opted-in artwork color to the wave shader
                                       coverPalette: e.coverPalette,
                                       // for PulseSync: END forward the opted-in artwork color to the wave shader
+                                      // for PulseSync: BEGIN show the restored wave without the opening transition
+                                      skipAppear: waveLifecycle === 'restored',
+                                      // for PulseSync: END show the restored wave without the opening transition
                                       className: u,
                                   }),
                         );
+                    // for PulseSync: BEGIN remount with a fresh canvas and skip the opening transition on restore
+                    if (waveLifecycle === 'released') return null;
                     return (0, a.jsx)(o.A, {
                         mode: 'out-in',
-                        children: (0, a.jsx)(r.A, { nodeRef: E ? g : m, timeout: 1e3, appear: !0, classNames: j, children: W }, E ? 'fallback' : 'shader'),
+                        children: (0, a.jsx)(
+                            r.A,
+                            { nodeRef: E ? g : m, timeout: 1e3, appear: waveLifecycle === 'initial', classNames: j, children: W },
+                            E ? 'fallback' : 'shader',
+                        ),
                     });
+                    // for PulseSync: END remount with a fresh canvas and skip the opening transition on restore
                 });
         },
         69562: (e, i, t) => {

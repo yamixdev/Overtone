@@ -16,6 +16,7 @@ const supportChat_js_1 = require('./supportChat.js');
 const store_js_1 = require('./store.js');
 const pulsesyncDevConfig_js_1 = require('./pulsesyncDevConfig.js');
 let tray = null;
+let lastMenuState;
 const resourcesPath = pulsesyncDevConfig_js_1.pulseSyncDevConfig.resourcesPath ?? process.resourcesPath;
 const createPngIcon = () => {
     const sizes = [22, 24, 32, 48, 16];
@@ -42,7 +43,7 @@ const trayIcon = () => {
     }
     return createIcoIcon();
 };
-const createContextMenu = (window) => {
+const createContextMenu = (window, showDebugMenu, canCheckUpdates) => {
     const windowStateLabel = state_js_1.state.isMinimized
         ? (0, formatters_js_1.formatMessage)({ id: 'windows-menu.unwrap' })
         : (0, formatters_js_1.formatMessage)({ id: 'windows-menu.roll-up' });
@@ -58,7 +59,7 @@ const createContextMenu = (window) => {
         },
         {
             label: (0, formatters_js_1.formatMessage)({ id: 'desktop.check-for-updates' }),
-            enabled: getUpdateChannel() !== 'off',
+            enabled: canCheckUpdates,
             click() {
                 window.show();
                 void events_js_1.checkClientUpdate(window);
@@ -125,7 +126,7 @@ const createContextMenu = (window) => {
             role: 'quit',
         },
     ];
-    if (config_js_1.config.app.enableDevTools || store_js_1.getDevMode() || pulsesyncDevConfig_js_1.pulseSyncDevConfig.enabled) {
+    if (showDebugMenu) {
         template.unshift({
             label: 'Debug',
             submenu: [
@@ -151,11 +152,21 @@ const createContextMenu = (window) => {
     return electron_1.Menu.buildFromTemplate(template);
 };
 const updateTrayMenu = (window) => {
-    tray?.setContextMenu(createContextMenu(window));
+    if (!tray) return;
+
+    const { isPlaying, canMoveBackward, canMoveForward } = state_js_1.state.player;
+    const showDebugMenu = Boolean(config_js_1.config.app.enableDevTools || store_js_1.getDevMode() || pulsesyncDevConfig_js_1.pulseSyncDevConfig.enabled);
+    const canCheckUpdates = getUpdateChannel() !== 'off';
+    const menuState = [window, state_js_1.state.isMinimized, isPlaying, canMoveBackward, canMoveForward, showDebugMenu, canCheckUpdates];
+    if (lastMenuState && menuState.every((value, index) => value === lastMenuState[index])) return;
+
+    tray.setContextMenu(createContextMenu(window, showDebugMenu, canCheckUpdates));
+    lastMenuState = menuState;
 };
 exports.updateTrayMenu = updateTrayMenu;
 const setupTray = (window) => {
     tray = new electron_1.Tray(trayIcon());
+    lastMenuState = undefined;
     tray.setToolTip(config_js_1.config.meta.PRODUCT_NAME_LOCALIZED);
     (0, exports.updateTrayMenu)(window);
     tray.on('click', () => {

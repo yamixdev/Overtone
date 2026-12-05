@@ -656,6 +656,42 @@
         transform: translate(calc(50dvw - var(--fullscreen-player-additional-content-indent-px)));
     }
 }
+/* for PulseSync: BEGIN open the queue and move the cover without overshoot */
+@media (prefers-reduced-motion: no-preference) {
+    [data-overtone-queue-panel].FullscreenPlayerDesktopContent_additionalContent_enter__WQmXC {
+        opacity: 0;
+    }
+    [data-overtone-queue-cover].FullscreenPlayerDesktopContent_fullscreenContent_enter__xMN2Y,
+    [data-overtone-queue-panel].FullscreenPlayerDesktopContent_additionalContent_enter_active__a3nOf {
+        animation-duration: var(--overtone-queue-enter-duration);
+        animation-timing-function: cubic-bezier(0.3, 0.15, 0.2, 1);
+    }
+    [data-overtone-queue-cover].FullscreenPlayerDesktopContent_fullscreenContent_enter__xMN2Y {
+        animation-name: overtone-queue-cover-enter;
+    }
+    [data-overtone-queue-panel].FullscreenPlayerDesktopContent_additionalContent_enter_active__a3nOf {
+        animation-name: overtone-queue-panel-enter;
+    }
+}
+@keyframes overtone-queue-cover-enter {
+    from {
+        transform: translate(calc(50dvw - var(--fullscreen-player-content-size-px)/2), calc(50dvh - var(--fullscreen-player-height-px)/2));
+    }
+    to {
+        transform: translate(calc(25dvw - var(--fullscreen-player-content-size-px)/2), calc(50dvh - var(--fullscreen-player-height-px)/2));
+    }
+}
+@keyframes overtone-queue-panel-enter {
+    from {
+        opacity: 0;
+        transform: translate(calc(25dvw - var(--fullscreen-player-content-size-px)/2));
+    }
+    to {
+        opacity: 1;
+        transform: translate(calc(50dvw - var(--fullscreen-player-additional-content-indent-px)));
+    }
+}
+/* for PulseSync: END open the queue and move the cover without overshoot */
 @keyframes FullscreenPlayerDesktopContent_leave-fade-additional-content__dlFhp {
     0% {
         opacity: 1;

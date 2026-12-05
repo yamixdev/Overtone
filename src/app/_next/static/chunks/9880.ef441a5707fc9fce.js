@@ -7700,10 +7700,13 @@
             };
             var sY = a(18340),
                 sq = a.n(sY);
-            // for PulseSync: BEGIN shorten fullscreen queue transitions
-            const queueTransitionDurationMs = 280;
-            const queueTransitionStyle = { '--fullscreen-player-content-transition-duration-s': `${queueTransitionDurationMs}ms` };
-            // for PulseSync: END shorten fullscreen queue transitions
+            // for PulseSync: BEGIN set independent fullscreen queue opening and closing durations
+            const queueEnterDurationMs = 420;
+            const queueExitDurationMs = 280;
+            const queueTransitionTimeout = { appear: queueEnterDurationMs, enter: queueEnterDurationMs, exit: queueExitDurationMs };
+            const queueEnterStyle = { '--overtone-queue-enter-duration': `${queueEnterDurationMs}ms` };
+            const queuePanelStyle = { ...queueEnterStyle, '--fullscreen-player-content-transition-duration-s': `${queueExitDurationMs}ms` };
+            // for PulseSync: END set independent fullscreen queue opening and closing durations
             let s$ = {
                     enter: sq().additionalContent_enter,
                     enterActive: sq().additionalContent_enter_active,
@@ -7719,14 +7722,15 @@
                     return (0, h.jsx)(aZ.A, {
                         in: t,
                         nodeRef: l,
-                        timeout: isQueue ? queueTransitionDurationMs : 800,
+                        timeout: isQueue ? queueTransitionTimeout : 800,
                         unmountOnExit: !0,
                         appear: !0,
                         classNames: s$,
                         children: (0, h.jsx)('div', {
                             ref: l,
                             className: (0, ew.$)(sq().additionalContent, { [sq().additionalContent_withDisabledInsetTransition]: a }),
-                            style: isQueue ? queueTransitionStyle : undefined,
+                            style: isQueue ? queuePanelStyle : undefined,
+                            'data-overtone-queue-panel': isQueue ? '' : undefined,
                             children: i,
                         }),
                     });
@@ -7740,6 +7744,10 @@
                             fullscreenPlayer: l,
                         } = (0, N.g)(),
                         { state: r, toggleTrue: s } = (0, eb.e)(!1),
+                        // for PulseSync: BEGIN keep the cover animation stable when switching split panels
+                        [queueCoverTransition, setQueueCoverTransition] = (0, A.useState)(null),
+                        useQueueCoverTransition = l.isSplitMode && (queueCoverTransition ?? l.isPlayQueueMode),
+                        // for PulseSync: END keep the cover animation stable when switching split panels
                         n = (null == i ? void 0 : i.isTrackPodcast) || (null == i || null == (e = i.mainAlbum) ? void 0 : e.isPodcast),
                         o = null == i ? void 0 : i.isTrackAudiobook,
                         c = {
@@ -7814,11 +7822,13 @@
                         (0, A.useEffect)(() => {
                             l.isSplitMode && s();
                         }, [l.isSplitMode, l.mode, s]),
+                        // for PulseSync: BEGIN keep the cover opening style until split mode closes
+                        (0, A.useLayoutEffect)(() => {
+                            setQueueCoverTransition((current) => (l.isSplitMode ? (current ?? l.isPlayQueueMode) : null));
+                        }, [l.isSplitMode, l.isPlayQueueMode]),
+                        // for PulseSync: END keep the cover opening style until split mode closes
                         (0, h.jsxs)('div', {
                             className: sq().root,
-                            // for PulseSync: BEGIN move the cover and queue together on opening
-                            style: l.isPlayQueueMode ? queueTransitionStyle : undefined,
-                            // for PulseSync: END move the cover and queue together on opening
                             children: [
                                 (0, h.jsxs)('div', {
                                     className: (0, ew.$)(sq().fullscreenContent, {
@@ -7827,6 +7837,10 @@
                                         [sq().fullscreenContent_leave]: !l.isSplitMode && r,
                                     }),
                                     'data-test-id': $.e8.player.FULLSCREEN_PLAYER_FULLSCREEN_CONTENT,
+                                    // for PulseSync: BEGIN use the matching opening animation for the queue cover
+                                    'data-overtone-queue-cover': useQueueCoverTransition ? '' : undefined,
+                                    style: useQueueCoverTransition ? queueEnterStyle : undefined,
+                                    // for PulseSync: END use the matching opening animation for the queue cover
                                     children: [
                                         (0, h.jsx)(sH, {
                                             className: (0, ew.$)(sq().poster, sq().important),

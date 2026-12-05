@@ -3277,7 +3277,7 @@
                     }, []);
                     // for PulseSync: BEGIN animate the compact player progress without changing seek values
                     const visualProgressRef = (0, f.useRef)(null);
-                    (0, a(54112).useVisualPlaybackProgress)(visualProgressRef, {
+                    (0, eq.useVisualPlaybackProgress)(visualProgressRef, {
                         position: j,
                         duration: L,
                         state: A?.playerState,

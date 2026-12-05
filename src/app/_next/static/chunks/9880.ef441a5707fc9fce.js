@@ -3107,7 +3107,7 @@
                           : null;
                 }),
                 tm = (0, C.PA)(() => {
-                    var e, t, a, i, l, r, s;
+                    var e, t, a, i, l, s;
                     let { formatMessage: n } = (0, q.A)(),
                         { notify: o } = (0, eo.l)(),
                         {
@@ -3156,7 +3156,7 @@
                                         (0, h.jsx)(eA, { onModalClose: p }),
                                         // for PulseSync: BEGIN show the track lyrics section when LRCLIB fallback is enabled
                                         d.meta &&
-                                            ((null == (r = d.meta) ? void 0 : s.isLyricsAvailable) || window.nativeSettings?.get('modSettings.lrclib.useText') !== !1) &&
+                                            (d.meta.isLyricsAvailable || window.nativeSettings?.get?.('modSettings.lrclib.useText') !== !1) &&
                                             (0, h.jsx)(eF, { track: d.meta }, d.meta.id),
                                         // for PulseSync: END show the track lyrics section when LRCLIB fallback is enabled
                                         m &&
@@ -7165,9 +7165,10 @@
                 );
                 (0, A.useEffect)(
                     () =>
-                        window.musicDesktop?.pulsesync.settings.onChange?.((key, value) => {
-                            if (key === 'modSettings.lrclib.useWordSync') setPulseSyncWordSyncEnabled(value !== !1);
-                        }),
+                        window.musicDesktop?.pulsesync.settings.onChange?.(
+                            (_key, value) => setPulseSyncWordSyncEnabled(value !== !1),
+                            'modSettings.lrclib.useWordSync',
+                        ),
                     [],
                 );
                 // for PulseSync: END read and subscribe to the word-sync lyrics preference
@@ -7888,9 +7889,7 @@
                     const [coverBackgroundEnabled, setCoverBackgroundEnabled] = (0, A.useState)(() => window.nativeSettings?.get(coverBackgroundKey) === !0);
                     (0, A.useEffect)(
                         () =>
-                            window.musicDesktop?.pulsesync.settings.onChange?.((key, value) => {
-                                if (key === coverBackgroundKey) setCoverBackgroundEnabled(value === !0);
-                            }),
+                            window.musicDesktop?.pulsesync.settings.onChange?.((_key, value) => setCoverBackgroundEnabled(value === !0), coverBackgroundKey),
                         [],
                     );
                     const coverBackgroundUri = coverBackgroundEnabled && l.modal.isOpened ? i?.coverUri : void 0;

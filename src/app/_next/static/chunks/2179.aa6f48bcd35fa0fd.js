@@ -48,9 +48,9 @@
             // for PulseSync: END derive wave hue from track artwork
             // for PulseSync: BEGIN adapt the shared artwork palette to the Wave shader
             const waveCover = t(913004);
-            const resolvePulseSyncCoverPalette = (palette) => {
+            const resolvePulseSyncCoverPalette = (palette, isLight) => {
                 if (!palette) return undefined;
-                const { top, middle, bottom } = waveCover.getWaveCoverGlow(palette);
+                const { top, middle, bottom } = waveCover.getWaveCoverGlow(palette, isLight);
                 const shade = ({ h, s, l }) => E(h, s, l);
                 return { top: shade(top), middle: shade(middle), bottom: shade(bottom) };
             };
@@ -67,7 +67,7 @@
                         { experiments: I, sonataState: O, settings: L, vibe: pulseSyncMigration_I_3, user: pulseSyncUser } = (0, c.g)(),
                         pulseSyncAnimationVariant = resolvePulseSyncAnimationVariant(O.entityMeta),
                         pulseSyncCoverHue = resolvePulseSyncCoverHue(O.entityMeta?.averageColor) ?? resolvePulseSyncCoverHue(n),
-                        pulseSyncCoverPalette = (0, l.useMemo)(() => resolvePulseSyncCoverPalette(e.coverPalette), [e.coverPalette]),
+                        pulseSyncCoverPalette = (0, l.useMemo)(() => resolvePulseSyncCoverPalette(e.coverPalette, e.isLight), [e.coverPalette, e.isLight]),
                         // for PulseSync: END state for animation energy, variant and artwork hue
                         M = (0, x.U)(),
                         S = (0, h.i)(),
@@ -370,6 +370,7 @@
                                       fallbackAppearance: n,
                                       // for PulseSync: BEGIN forward the opted-in artwork color to the wave shader
                                       coverPalette: e.coverPalette,
+                                      isLight: e.isLight,
                                       // for PulseSync: END forward the opted-in artwork color to the wave shader
                                       // for PulseSync: BEGIN show the restored wave without the opening transition
                                       skipAppear: waveLifecycle === 'restored',

@@ -3878,8 +3878,8 @@
 .Overtone_waveLight {
     --overtone-wave-ink: #22252d;
     --overtone-wave-muted: #3b3f49;
-    --overtone-wave-control: rgba(255, 255, 255, 0.62);
-    --overtone-wave-control-hover: rgba(255, 255, 255, 0.88);
+    --overtone-wave-control: rgba(255, 255, 255, 0.8);
+    --overtone-wave-control-hover: rgba(255, 255, 255, 0.94);
 }
 .Overtone_waveLight .VibePage_root__dGvPX {
     --accent-color: var(--overtone-wave-ink);
@@ -3887,7 +3887,7 @@
     --ym-controls-color-secondary-text-enabled_variant: var(--overtone-wave-ink);
 }
 .Overtone_waveLight .VibePage_vibeAnimation__qQ6ci {
-    filter: opacity(0.12);
+    filter: opacity(0.68);
 }
 .Overtone_waveLight .VibePlayerBar_progress__Cri6E {
     color: var(--overtone-wave-ink);
@@ -3896,9 +3896,16 @@
 .Overtone_waveLight .VibePlayerBar_button__GLhJ_.VibePlayerBar_important__XGV7k,
 .Overtone_waveLight .VibePlayerbarTimecodeContent_center__bHoKj,
 .Overtone_waveLight .VibeContextButton_trigger___2s5g[type='button'],
-.Overtone_waveLight .VibeResetButton_button__i8Cvy {
+.Overtone_waveLight .VibeResetButton_button__i8Cvy,
+.Overtone_waveLight .MainPage_beta__y32vb {
     background-color: var(--overtone-wave-control);
     color: var(--overtone-wave-ink);
+}
+.Overtone_waveLight .WheelItem_title_accentColor__QcDTs {
+    color: #594900;
+}
+.Overtone_waveLight :is([data-test-id='WHEEL_RESHUFFLE_ITEM'], [data-test-id='WHEEL_SETTING_ITEM']) .WheelItem_coverContainer_iconCover___b3qE img {
+    filter: brightness(0.38);
 }
 .Overtone_waveLight .VibePlayerBar_button__GLhJ_:is(:hover, :focus-visible),
 .Overtone_waveLight .VibePlayerBar_button__GLhJ_.VibePlayerBar_important__XGV7k:is(:hover, :focus-visible),

@@ -3,6 +3,33 @@
 const { ipcRenderer } = require('electron');
 const { Events } = require('../../types/events.js');
 
+function createSettingsSubscription(subscribe) {
+    const listeners = new Set();
+    let unsubscribeFromUpdates;
+
+    return (listener, key) => {
+        const entry = { listener, key };
+        listeners.add(entry);
+        unsubscribeFromUpdates ??= subscribe(Events.NATIVE_STORE_UPDATE, (changedKey, value) => {
+            for (const { listener, key } of [...listeners]) {
+                if (key !== undefined && key !== changedKey) continue;
+                try {
+                    listener(changedKey, value);
+                } catch (error) {
+                    console.error('[PulseSync] Native setting listener failed:', changedKey, error);
+                }
+            }
+        });
+
+        return () => {
+            if (listeners.delete(entry) && listeners.size === 0) {
+                unsubscribeFromUpdates();
+                unsubscribeFromUpdates = undefined;
+            }
+        };
+    };
+}
+
 const createPulseSyncDesktopBridge = (subscribe) => ({
     downloads: {
         startAddon: (trackIds, ownerId, operationId) => ipcRenderer.invoke(Events.ADDON_DOWNLOAD_START, { trackIds, ownerId, operationId }),
@@ -21,7 +48,7 @@ const createPulseSyncDesktopBridge = (subscribe) => ({
         getAddonSnapshot: () => ipcRenderer.invoke(Events.PULSESYNC_SETTINGS_SNAPSHOT),
         setAutoStartup: (enabled) => ipcRenderer.send('autoStartupStatus', enabled),
         setShortcutsRecording: (recording) => ipcRenderer.send(Events.GLOBAL_SHORTCUTS_RECORDING_STATE, recording),
-        onChange: (listener) => subscribe(Events.NATIVE_STORE_UPDATE, listener),
+        onChange: createSettingsSubscription(subscribe),
         onAddonChange: (listener) => subscribe(Events.PULSESYNC_SETTINGS, listener),
         onOpenDeeplink: (listener) => subscribe(Events.PULSESYNC_OPEN_SETTINGS_DEEPLINK, listener),
     },

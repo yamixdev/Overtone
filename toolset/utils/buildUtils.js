@@ -784,7 +784,8 @@ function createBuildUtils(runtime, { packageUtils, extractUtils, integrityUtils,
             dot: true,
             onlyFiles: true,
             followSymbolicLinks: false,
-            ignore: ['**/node_modules/**', '**/.webpack/**', '**/.idea/**', '**/out/**', '**/ReactDevTools/**', '**/temp_build/**'],
+            // Next.js hydrates the exported pages using their original text nodes.
+            ignore: ['app/**/*.{html,htm}', '**/node_modules/**', '**/.webpack/**', '**/.idea/**', '**/out/**', '**/ReactDevTools/**', '**/temp_build/**'],
         });
         const oxfmt = path.join(REPO_ROOT, 'node_modules/oxfmt/bin/oxfmt');
         for (let i = 0; i < files.length; i += 50) {

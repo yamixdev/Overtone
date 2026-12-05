@@ -16,7 +16,7 @@
             const coverImages = require(35412);
             const settingKey = 'modSettings.vibeAnimationEnhancement.useTrackCoverColors';
             const coverCache = new Map();
-            const sampleSize = 24;
+            const sampleSize = 32;
             const hueStep = 15;
             const hueBucketCount = 360 / hueStep;
             // These stops follow the layout gradient from the Wave panel toward the navigation.
@@ -25,15 +25,13 @@
             const neutralPalette = { primary: neutral, accent: neutral, secondary: neutral, backgroundLightness: 24, pending: true };
             const getEnabled = () => window.nativeSettings?.get?.(settingKey) === true;
             const subscribe = (changed) =>
-                window.musicDesktop?.pulsesync?.settings?.onChange?.((key) => {
-                    if (key === settingKey) changed();
-                }) ?? (() => {});
+                window.musicDesktop?.pulsesync?.settings?.onChange?.(changed, settingKey) ?? (() => {});
             const getServerEnabled = () => false;
             const useWaveCoverColorEnabled = () => react.useSyncExternalStore(subscribe, getEnabled, getServerEnabled);
             const getWaveCoverUri = (track, isGenerative) => (isGenerative ? track?.coverUri : track?.mainAlbum?.coverUri || track?.coverUri);
 
             function sampleCover(pixels) {
-                const buckets = Array.from({ length: hueBucketCount }, () => ({ count: 0, weight: 0, r: 0, g: 0, b: 0 }));
+                const buckets = Array.from({ length: hueBucketCount }, () => ({ count: 0, weight: 0, r: 0, g: 0, b: 0, y: 0 }));
                 let opaquePixels = 0;
                 let lumaSum = 0;
                 let lightPixels = 0;
@@ -52,30 +50,33 @@
                     }
                     const max = Math.max(r, g, b);
                     const chroma = max - Math.min(r, g, b);
-                    if (chroma < 22 || max < 44) continue;
+                    if (chroma < 18 || max < 34) continue;
 
                     const hue = (60 * (max === r ? (g - b) / chroma : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4) + 360) % 360;
                     const center = Math.floor(hue / hueStep);
-                    // Prefer visible color over near-gray pixels, and let neighboring hues vote together.
-                    const chromaWeight = ((chroma - 17) / 60) ** 1.55 * (chroma / max) ** 0.7;
-                    const weight = chromaWeight * (0.18 + (luma / 100) ** 2);
+                    const x = ((index / 4) % sampleSize + 0.5) / sampleSize;
+                    const y = (Math.floor(index / 4 / sampleSize) + 0.5) / sampleSize;
+                    const prominence = 1 - (Math.abs(x - 0.5) + Math.abs(y - 0.5)) * 0.45;
+                    const colorStrength = (chroma / 255) ** 1.35 * (chroma / max) ** 0.8;
+                    const weight = colorStrength * prominence * (0.48 + 0.52 * Math.min(1, luma / 128));
                     for (let index = center - 1; index <= center + 2; index++) {
                         const spread = 1 - Math.abs(hue - index * hueStep) / 26;
                         if (spread <= 0) continue;
                         const bucket = buckets[(index + hueBucketCount) % hueBucketCount];
                         const contribution = weight * spread;
-                        if (chroma >= 32) bucket.count++;
+                        if (chroma >= 24) bucket.count++;
                         bucket.weight += contribution;
                         bucket.r += r * contribution;
                         bucket.g += g * contribution;
                         bucket.b += b * contribution;
+                        bucket.y += y * contribution;
                     }
                 }
                 if (!opaquePixels) return null;
                 const backgroundLightness = (100 * lumaSum) / (255 * opaquePixels);
                 const gray = { h: 0, s: 0, l: backgroundLightness };
                 const minColorPixels = Math.max(6, Math.ceil(opaquePixels * 0.012));
-                const minColorWeight = opaquePixels * 0.0017;
+                const minColorWeight = opaquePixels * 0.00052;
                 const colors = buckets
                     .filter(({ count, weight }) => count >= minColorPixels && weight >= minColorWeight)
                     .sort((left, right) => right.weight - left.weight);
@@ -85,12 +86,12 @@
                 }
 
                 const selected = [];
-                for (const { weight, r, g, b } of colors) {
-                    if (weight < colors[0].weight * 0.3) break;
+                for (const { weight, r, g, b, y } of colors) {
+                    if (weight < colors[0].weight * 0.18) break;
                     const hex = '#' + [r, g, b].map((channel) => Math.round(channel / weight).toString(16).padStart(2, '0')).join('');
                     const color = coverImages.g8(hex);
                     if (selected.some(({ h }) => Math.abs(((color.h - h + 540) % 360) - 180) < 40)) continue;
-                    selected.push(color);
+                    selected.push({ ...color, y: y / weight });
                     if (selected.length === 3) break;
                 }
                 const [primary, secondary = primary, accent = primary] = selected;
@@ -156,19 +157,23 @@
             }
 
             const waveCoverHsl = ({ h, s, l }) => `hsl(${h} ${s}% ${l}%)`;
-            const getCoverSaturation = (s) => (s > 0 ? Math.min(90, 48 + s * 0.55) : 0);
+            const getCoverSaturation = (s) => Math.min(90, s * 1.32);
             const getWaveCoverShade = ({ h, s, l }) => waveCoverHsl({ h, s: getCoverSaturation(s), l: 8 + l * 0.18 });
 
-            function getWaveCoverGlow(palette) {
+            function getWaveCoverGlow(palette, isLight = false) {
                 const glow = ({ h, s, l }, offset) => ({
                     h,
                     s: getCoverSaturation(s),
-                    l: s ? Math.min(54, 25 + l * 0.3 + offset) : Math.min(60, 21 + l * 0.31 + offset),
+                    l: isLight ? Math.min(56, 32 + l * 0.24 + offset) : Math.min(s ? 57 : 64, (s ? 25 : 21) + l * 0.36 + offset),
                 });
+                const { primary, secondary, accent } = palette;
+                const first = accent === primary ? primary : secondary;
+                const second = accent === primary ? secondary : accent;
+                const [top, bottom] = (first.y ?? 0) <= (second.y ?? 1) ? [first, second] : [second, first];
                 return {
-                    top: glow(palette.secondary, 8),
-                    middle: glow(palette.primary, 4),
-                    bottom: glow(palette.accent, 0),
+                    top: glow(top, 8),
+                    middle: glow(primary, 4),
+                    bottom: glow(bottom, 0),
                 };
             }
 
@@ -185,9 +190,12 @@
                 if (!isLight) {
                     const brightness = s ? Math.min(32, 18 + l * 0.19 + s * 0.12) : 4 + palette.backgroundLightness * 0.14;
                     const shade = waveCoverHsl({ h, s: getCoverSaturation(s), l: brightness });
-                    return darkGradientTints.map((strength) => {
+                    const secondaryShade = waveCoverHsl({ ...palette.secondary, s: getCoverSaturation(palette.secondary.s), l: brightness });
+                    return darkGradientTints.map((strength, index) => {
                         const tint = Math.round(strength * (isPlaying ? 1 : 0.7));
-                        return tint ? `color-mix(in srgb, #000, ${shade} ${tint}%)` : '#000';
+                        const secondaryTint = Math.max(0, 40 - index * 6);
+                        const ambient = secondaryTint ? `color-mix(in oklab, ${shade}, ${secondaryShade} ${secondaryTint}%)` : shade;
+                        return tint ? `color-mix(in srgb, #000, ${ambient} ${tint}%)` : '#000';
                     });
                 }
                 const shades = [palette.primary, palette.secondary, palette.accent].map(({ h, s, l }) =>
@@ -195,10 +203,10 @@
                 );
                 return Array.from({ length: 16 }, (_, index) => {
                     const position = index / 15;
-                    const zone = Math.min(1, Math.floor(position * 3));
-                    const blend = Math.round(Math.min(1, position * 3 - zone) * 100);
-                    const shade = `color-mix(in srgb, ${shades[zone]}, ${shades[zone + 1]} ${blend}%)`;
-                    const tint = Math.round((isPlaying ? 23 : 13) * (1 - position ** 2));
+                    const zone = Math.min(1, Math.floor(position * 2));
+                    const blend = Math.round((position * 2 - zone) * 100);
+                    const shade = `color-mix(in oklab, ${shades[zone]}, ${shades[zone + 1]} ${blend}%)`;
+                    const tint = Math.round((isPlaying ? 26 : 17) * (1 - position ** 1.55));
                     return `color-mix(in srgb, #f5f4f1, ${shade} ${tint}%)`;
                 });
             }

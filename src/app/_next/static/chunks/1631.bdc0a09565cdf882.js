@@ -719,19 +719,24 @@ var pulseSyncMst = a(40753);
 ;
                         }),
                         I = (0, K.D)({ onVisibilityChange: C }),
-                        { resetContext: j } = (0, eD.B)({ seeds: t.data.seeds, pageIdForFrom: n, blockIdForFrom: ''.concat(ex.U.RADIO, '-').concat(ex.U.WHEEL) }),
+                        // for PulseSync: BEGIN pass a station seed snapshot to playback
+                        stationSeeds = t.data.seeds.slice(),
+                        { resetContext: j } = (0, eD.B)({ seeds: stationSeeds, pageIdForFrom: n, blockIdForFrom: ''.concat(ex.U.RADIO, '-').concat(ex.U.WHEEL) }),
+                        // for PulseSync: END pass a station seed snapshot to playback
                         y = (0, h.c)(() => {
                             var e;
-                            if (!(!a || r())) {
+                            // for PulseSync: BEGIN keep reshuffle playback independent of disposed wheel models
+                            if (a && (0, pulseSyncMst._n)(t) && !r()) {
                                 if (c.isFreeWebUser) return void _(!0);
                                 s() ||
-                                    (j(t.data.seeds),
-                                    t.data.seeds.includes(es.yx) &&
+                                    (j(stationSeeds),
+                                    stationSeeds.includes(es.yx) &&
                                         String(null == b || null == (e = b.state.queueState.currentEntity.value) ? void 0 : e.context.data.meta.id).includes(es.yx) &&
                                         v(null == b ? void 0 : b.state.queueState.currentEntity.value, !0),
                                     p(),
                                     t.handleFeedbackClick());
                             }
+                            // for PulseSync: END keep reshuffle playback independent of disposed wheel models
                         }),
                         E = (0, o.useCallback)(
                             () =>
@@ -882,13 +887,15 @@ var pulseSyncMst = a(40753);
                         isPlaying: I,
                         togglePlay: j,
                         isCurrent: y,
-                    } = (0, eD.B)({ seeds: a.data.seeds, pageIdForFrom: s, blockIdForFrom: ''.concat(ex.U.RADIO, '-').concat(ex.U.WHEEL) }),
+                    // for PulseSync: BEGIN keep station playback independent of disposed wheel models
+                    } = (0, eD.B)({ seeds: a.data.seeds.slice(), pageIdForFrom: s, blockIdForFrom: ''.concat(ex.U.RADIO, '-').concat(ex.U.WHEEL) }),
                     E = (0, h.c)(() => {
-                        if (!(!l || d())) {
+                        if (l && (0, pulseSyncMst._n)(a) && !d()) {
                             if (u.isVibeStartRestricted) return void p(!0);
                             r() || (j(), I || b(), a.handleFeedbackClick());
                         }
                     }),
+                    // for PulseSync: END keep station playback independent of disposed wheel models
                     N = a.style === F.y.MULTIVIBE,
                     T = (0, o.useCallback)(
                         () =>

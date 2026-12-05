@@ -2839,9 +2839,10 @@
                     }
                 });
                 (0, p.useEffect)(() => {
-                    const unsubscribe = window.musicDesktop?.pulsesync.settings.onChange?.((settingKey, settingValue) => {
-                        if (settingKey === key) setValue(defaultValue ? settingValue !== false : !!settingValue);
-                    });
+                    const unsubscribe = window.musicDesktop?.pulsesync.settings.onChange?.(
+                        (_settingKey, settingValue) => setValue(defaultValue ? settingValue !== false : !!settingValue),
+                        key,
+                    );
                     return () => {
                         if (typeof unsubscribe === 'function') unsubscribe();
                     };
@@ -6201,6 +6202,7 @@
                         // for PulseSync: BEGIN choose the current track cover as the wave palette source
                         useTrackCoverColors = waveCover.useWaveCoverColorEnabled(),
                         waveCoverPalette = waveCover.useWaveCoverPalette(P.entityMeta, P.isGenerativeContext, useTrackCoverColors),
+                        isLightWave = (0, eY.W)().theme === eK.S.Light,
                         // for PulseSync: END choose the current track cover as the wave palette source
                         { screen: V } = (0, M.j)(),
                         W = null == V ? void 0 : V.pageIdForFrom;
@@ -6437,14 +6439,14 @@
                     // for PulseSync: BEGIN use the cover color in the animated and static wave backgrounds
                     const waveAppearance = (0, p.useMemo)(() => {
                         if (!waveCoverPalette) return ea;
-                        const { top, middle, bottom } = waveCover.getWaveCoverGlow(waveCoverPalette);
+                        const { top, middle, bottom } = waveCover.getWaveCoverGlow(waveCoverPalette, isLightWave);
                         return {
                             ...ea,
                             color: waveCover.waveCoverHsl(middle),
                             coverGradient: `linear-gradient(155deg, ${[top, middle, bottom].map(waveCover.waveCoverHsl).join(', ')})`,
                             blendMode: undefined,
                         };
-                    }, [ea, waveCoverPalette]);
+                    }, [ea, waveCoverPalette, isLightWave]);
                     let eB = (0, j.L)(() =>
                             I.checkExperiment(X.z.WebNextShaderFallbackEnabled, 'on')
                                 ? (0, u.jsx)(D, { className: a7().vibeAnimation, appearance: waveAppearance })
@@ -6454,6 +6456,7 @@
                                       isTrackColors: en,
                                       fallbackAppearance: waveAppearance,
                                       coverPalette: waveCoverPalette,
+                                      isLight: isLightWave,
                                   }),
                         ),
                         // for PulseSync: END use the cover color in the animated and static wave backgrounds
@@ -6506,6 +6509,9 @@
                                   })
                                 : t;
                         });
+                    // for PulseSync: BEGIN load the station wheel independently of the Wave screen
+                    const wheelClassName = (0, m.$)(a7().wheel, { [a7().wheel_hidden]: eP });
+                    // for PulseSync: END load the station wheel independently of the Wave screen
                     return (0, u.jsxs)(eR.r, {
                         page: eL.l.HOME_SCREEN,
                         places: [eV.R.MY_WAVE],
@@ -6522,7 +6528,12 @@
                                 style: { flexDirection: swapVibeAnimationAndWheel ? 'row-reverse' : 'row' },
                                 // for PulseSync: END reverse the wave animation and wheel order when requested
                                 children: [
-                                    (0, u.jsx)(nj, { inert: eP, className: (0, m.$)(a7().wheel, { [a7().wheel_hidden]: eP }) }),
+                                    // for PulseSync: BEGIN load the station wheel independently of the Wave screen
+                                    (0, u.jsx)(p.Suspense, {
+                                        fallback: (0, u.jsx)('div', { className: wheelClassName, 'aria-hidden': !0 }),
+                                        children: (0, u.jsx)(nj, { inert: eP, className: wheelClassName }),
+                                    }),
+                                    // for PulseSync: END load the station wheel independently of the Wave screen
                                     (0, u.jsxs)('div', {
                                         ...N.regionProps,
                                         ref: N.regionRef,
@@ -6819,12 +6830,10 @@
                         };
                     }, []);
                     (0, p.useEffect)(() => {
-                        const updatePulseSyncShowAudioQualityOnNewWave = (key, value) => {
-                            if (key === pulseSyncShowAudioQualityOnNewWaveSettingKey) {
-                                setPulseSyncShowAudioQualityOnNewWave(value !== !1);
-                            }
-                        };
-                        const unsubscribe = window.musicDesktop?.pulsesync.settings.onChange?.(updatePulseSyncShowAudioQualityOnNewWave);
+                        const unsubscribe = window.musicDesktop?.pulsesync.settings.onChange?.(
+                            (_key, value) => setPulseSyncShowAudioQualityOnNewWave(value !== !1),
+                            pulseSyncShowAudioQualityOnNewWaveSettingKey,
+                        );
                         return () => {
                             if (typeof unsubscribe === 'function') unsubscribe();
                         };
@@ -6904,7 +6913,9 @@
                                         className: eJ().beta,
                                         style: {
                                             marginInlineEnd: 'var(--ym-spacer-size-xs)',
-                                            color: 'white',
+                                            // for PulseSync: BEGIN keep the Wave quality badge legible on light artwork
+                                            color: 'var(--overtone-wave-ink, white)',
+                                            // for PulseSync: END keep the Wave quality badge legible on light artwork
                                             cursor: 'pointer',
                                         },
                                         withHover: !1,

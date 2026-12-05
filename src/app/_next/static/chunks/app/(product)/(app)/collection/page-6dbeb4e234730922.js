@@ -504,6 +504,10 @@
                 });
             });
             var X = a(93317);
+            // for PulseSync: BEGIN track collection loads across navigation
+            const collectionLoads = new WeakMap();
+            const CollectionShimmer = a(19994);
+            // for PulseSync: END track collection loads across navigation
             let J = (e) => {
                     let { chatUrl: t } = e,
                         { isScrolling: a, scrollElement: i, title: s } = (0, r.useContext)(R.B),
@@ -573,16 +577,46 @@
                         { contentScrollRef: i, setContentScrollRef: M } = (0, A.g)(),
                         { formatMessage: v } = (0, s.A)(),
                         D = !e.landing.isRejected && !!t.collectionHue;
-                    ((0, r.useEffect)(() => () => e.landing.reset(), [e.landing]), (0, T.J)(e.landing.isResolved));
+                    // for PulseSync: BEGIN fetch collection data after navigation commits
+                    const landing = e.landing;
+                    const settings = t.settings;
+                    (0, r.useEffect)(() => {
+                        const load = collectionLoads.get(landing) ?? { active: false, pending: false };
+                        load.active = true;
+                        collectionLoads.set(landing, load);
+
+                        const resetWhenUnused = () => {
+                            if (!load.active && !load.pending) {
+                                collectionLoads.delete(landing);
+                                landing.reset();
+                            }
+                        };
+
+                        if (!load.pending && landing.isNeededToLoad) {
+                            load.pending = true;
+                            const finish = () => {
+                                load.pending = false;
+                                resetWhenUnused();
+                            };
+                            landing.getSkeleton({ id: _.p.WEB_COLLECTION, showWizard: settings.showWizard }, { preloadBlocksCount: 2 }).then(finish, finish);
+                            void a.getData();
+                        }
+
+                        return () => {
+                            load.active = false;
+                            resetWhenUnused();
+                        };
+                    }, [landing, a, settings]);
+                    // for PulseSync: END fetch collection data after navigation commits
+                    (0, T.J)(e.landing.isResolved);
                     let w = (0, p._)(e.landing),
                         I = (0, u.c)(() => {
                             if (e.landing.isLoaded)
                                 return e.landing.getSkeleton({ id: _.p.WEB_COLLECTION, showWizard: t.settings.showWizard }, { preloadBlocksCount: 2 });
                         });
-                    if (((0, E.y)(I), e.landing.isNeededToLoad)) {
-                        let n = [e.landing.getSkeleton({ id: _.p.WEB_COLLECTION, showWizard: t.settings.showWizard }, { preloadBlocksCount: 2 }), a.getData()];
-                        (0, r.use)(Promise.allSettled(n));
-                    }
+                    // for PulseSync: BEGIN let the collection render while requests are in progress
+                    (0, E.y)(I);
+                    // for PulseSync: END let the collection render while requests are in progress
                     return (0, n.jsxs)(c.a, {
                         shouldTrackIncomingDeeplink: !0,
                         pageId: l.AppScreen.CollectionLandingScreen,
@@ -601,10 +635,23 @@
                                             (0, n.jsx)('div', {
                                                 className: (0, o.$)(L().landing, { [L().landing_onlyWizard]: w }),
                                                 'data-test-id': d.Xk.collection.COLLECTION_PAGE,
-                                                children: (0, n.jsx)(m.E, {
-                                                    landing: e.landing,
-                                                    errorComponent: (0, n.jsx)(h.SomethingWentWrong, { className: L().error, withBackwardControl: !1 }),
-                                                }),
+                                                // for PulseSync: BEGIN show a placeholder during initial collection loading
+                                                children:
+                                                    !landing.isLoaded && landing.isEmpty
+                                                        ? (0, n.jsx)('div', {
+                                                              style: { paddingInline: 'var(--ym-spacer-size-xxl)' },
+                                                              children: (0, n.jsx)(CollectionShimmer.W, {
+                                                                  isActive: !0,
+                                                                  width: 'min(100%, 22rem)',
+                                                                  height: '2.5rem',
+                                                                  'aria-label': v({ id: 'loading-messages.entity-is-loading' }, { entityName: v({ id: 'entity-names.collection' }) }),
+                                                              }),
+                                                          })
+                                                        : (0, n.jsx)(m.E, {
+                                                              landing,
+                                                              errorComponent: (0, n.jsx)(h.SomethingWentWrong, { className: L().error, withBackwardControl: !1 }),
+                                                          }),
+                                                // for PulseSync: END show a placeholder during initial collection loading
                                             }),
                                             (0, n.jsx)(S.A, { children: (0, n.jsx)(k.w, { className: L().footer }) }),
                                         ],

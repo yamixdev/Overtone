@@ -3933,9 +3933,7 @@
                 const key = 'modSettings.playerBarEnhancement.playerBarCoverBackground';
                 const [enabled, setEnabled] = (0, f.useState)(() => window.nativeSettings?.get(key) === true);
                 (0, f.useEffect)(
-                    () => window.musicDesktop?.pulsesync.settings.onChange?.((changedKey, value) => {
-                        if (changedKey === key) setEnabled(value === true);
-                    }),
+                    () => window.musicDesktop?.pulsesync.settings.onChange?.((_changedKey, value) => setEnabled(value === true), key),
                     [],
                 );
                 if (!enabled || !uri) return null;
@@ -11036,9 +11034,10 @@
                             Boolean(window.ALWAYS_SHOW_PLAYER_TIMESTAMPS?.()),
                         );
                     (0, pulseSyncTimestampReact.useEffect)(() => {
-                        const unsubscribe = window.musicDesktop?.pulsesync.settings.onChange?.((key, value) => {
-                            if (key === 'modSettings.playerBarEnhancement.alwaysShowTimestamps') setPulseSyncShowTimestamps(Boolean(value));
-                        });
+                        const unsubscribe = window.musicDesktop?.pulsesync.settings.onChange?.(
+                            (_changedKey, value) => setPulseSyncShowTimestamps(Boolean(value)),
+                            'modSettings.playerBarEnhancement.alwaysShowTimestamps',
+                        );
                         return () => {
                             if (typeof unsubscribe === 'function') unsubscribe();
                         };

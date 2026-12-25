@@ -31,8 +31,11 @@ export function installOvertoneLink() {
         timer = undefined;
     };
     const render = () => {
-        if (disposed) return;
-        const snapshot = controller.getSnapshot();
+        if (disposed) {
+            return;
+        }
+
+        const snapshot = controller.getSnapshot(!remoteOnly);
         if (!snapshot.enabled) { clearView(); return; }
         // The mini-player has its own renderer. Only the main native player root owns this surface.
         const root = getNativePlayerRoot();
@@ -48,7 +51,7 @@ export function installOvertoneLink() {
         });
         // No network polling: this clock only advances presentation and checks local readiness after server confirmation.
         timer ??= setInterval(() => {
-            if (document.visibilityState === 'visible' || controller.getSnapshot().transfer === 'confirming')
+            if (document.visibilityState === 'visible' || controller.getSnapshot(false).transfer === 'confirming')
                 controller.refresh();
         }, 500);
     };

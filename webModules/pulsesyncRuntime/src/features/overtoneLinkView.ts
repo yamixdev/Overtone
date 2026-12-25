@@ -34,7 +34,11 @@ const translations = {
         timeout: 'Перенос не подтверждён. Дождитесь обновления или проверьте устройства.',
         changed: 'Состояние изменилось. Проверьте текущий трек.',
         failed: 'Не удалось отправить запрос переноса.',
-        unavailableAction: 'Для переноса нужны свежие данные и включённый Ynison Remote без автоперехвата.',
+        unavailableAction: 'Ynison пока не разрешает перенос для этой сессии.',
+        connectingAction: 'Подключаем Overtone Link к устройствам…',
+        busyAction: 'Поставьте воспроизведение на этом ПК на паузу, затем продолжите с другого устройства.',
+        unsupportedAction: 'Этот тип воспроизведения пока нельзя перенести.',
+        remoteUnavailableAction: 'Устройство не подтвердило возможность переноса.',
         refreshHint: 'Показать последние полученные данные',
         close: 'Закрыть',
         progress: 'Прогресс воспроизведения',
@@ -80,7 +84,11 @@ const translations = {
         timeout: 'Transfer not confirmed. Wait for an update or check your devices.',
         changed: 'Playback state changed. Check the current track.',
         failed: 'Could not send the handoff request.',
-        unavailableAction: 'Handoff needs up-to-date playback and Ynison Remote with automatic interception off.',
+        unavailableAction: 'Ynison does not currently allow handoff for this session.',
+        connectingAction: 'Connecting Overtone Link to your devices…',
+        busyAction: 'Pause playback on this computer, then continue from your other device.',
+        unsupportedAction: 'This playback type cannot be transferred yet.',
+        remoteUnavailableAction: 'The device has not confirmed that handoff is available.',
         refreshHint: 'Show the most recently received state',
         close: 'Close',
         progress: 'Playback progress',
@@ -614,7 +622,7 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
             const active = devices.find((d) => d.active && d.id === snapshot.activeDeviceId);
             const pending = transfer === 'requesting' || transfer === 'confirming';
             const playingElsewhere = snapshot.available && snapshot.online && snapshot.ready && !snapshot.stale &&
-                active?.online && !active.local && track && !track.paused;
+                active?.online && !active.local && Boolean(track);
             const failed = transfer === 'timeout' || transfer === 'failed' || transfer === 'changed';
 
             if (transfer !== lastTransfer) {
@@ -646,7 +654,7 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
             const unconfirmed = failed && (here || !playingElsewhere);
             const observation = observationStatus(snapshot, active, t);
             const transferLabel = pending ? t.pending : unconfirmed ? t.unconfirmed : '';
-            const noTrack = snapshot.activeDeviceId ? t.waiting : t.noTrack;
+            const noTrack = snapshot.localPlayback === 'playing' ? t.here : snapshot.localPlayback === 'paused' ? t.paused : snapshot.activeDeviceId ? t.waiting : t.noTrack;
             const sourceState = track?.paused ? t.paused : here ? t.here : t.playing;
             const status = observation || transferLabel || (track ? sourceState : noTrack);
             const playing = Boolean(track && !track.paused && !observation && !pending && !unconfirmed);
@@ -654,7 +662,9 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
             attr(host, 'data-playing', String(playing));
             attr(trigger, 'data-meter', String(playing));
 
-            const anchorName = track && !observation && !pending && !unconfirmed ? deviceName(active) : status;
+            const anchorName = track && !observation && !pending && !unconfirmed
+                ? track.paused && !here ? deviceName(active) + ' · ' + t.paused : deviceName(active)
+                : status;
 
             setText(caption, anchorName);
             attr(
@@ -704,6 +714,7 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
                 observation,
                 pending,
                 unconfirmed,
+                snapshot.localPlayback,
             ]);
 
             if (key !== deviceKey) {
@@ -725,8 +736,8 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
 
                 if (localDevice?.online === false) {
                     localState = t.offline;
-                } else if (here && track) {
-                    localState = observation || sourceState;
+                } else if (here && (track || snapshot.localPlayback)) {
+                    localState = observation || (track ? sourceState : noTrack);
                 }
 
                 local.update(
@@ -796,11 +807,15 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
             const discovery = !track && !snapshot.activeDeviceId && !observation
                 ? devices.some((device) => !device.local && device.type === 'WEB' && device.online) ? t.idleWeb : t.missingWeb
                 : '';
+            const blocked = snapshot.handoffBlockReason === 'connecting' ? t.connectingAction
+                : snapshot.handoffBlockReason === 'local-busy' ? t.busyAction
+                : snapshot.handoffBlockReason === 'unsupported' ? t.unsupportedAction
+                : snapshot.handoffBlockReason === 'remote-unavailable' ? t.remoteUnavailableAction : t.unavailableAction;
             const feedback =
                 transfer !== 'idle'
                     ? t[transfer]
                     : track && !here && !canTakeOver && !observation
-                      ? t.unavailableAction
+                      ? blocked
                       : discovery;
 
             setText(message, feedback);

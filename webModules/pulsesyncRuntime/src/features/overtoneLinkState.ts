@@ -13,7 +13,12 @@ export type LinkTransfer = 'idle' | 'requesting' | 'confirming' | 'complete' | '
 export type LinkSnapshot = {
     enabled: boolean; available: boolean; online: boolean; ready: boolean; stale: boolean; activeDeviceId: string | null;
     devices: LinkDevice[]; track: LinkTrack | null; transfer: LinkTransfer; canTakeOver: boolean;
+    localPlayback?: 'playing' | 'paused';
+    handoffBlockReason?: LinkBlockReason;
 };
+export type LinkBlockReason = 'connecting' | 'local-busy' | 'native-ineligible' | 'unsupported' | 'remote-unavailable';
+export type LinkHandoffRequest = { sourceId: string; trackId: string; albumId: string; paused: boolean };
+export type LinkLocalState = { trackId: string; albumId?: string; title?: string; artist?: string; cover?: string; durationMs?: number; paused: boolean; ready: boolean; positionMs: number };
 export type LinkNativeEvent =
     | { type: 'connection'; online: boolean }
     | { type: 'state'; raw: unknown; ready: boolean; receivedAt?: number }
@@ -22,10 +27,12 @@ export type LinkNativeSource = {
     localDeviceId: string;
     subscribe(listener: (event: LinkNativeEvent) => void): () => void;
     canTakeOver(): boolean;
-    requestLocal(): boolean;
+    getHandoffBlockReason?(): LinkBlockReason | undefined;
+    requestLocal(expected: LinkHandoffRequest): boolean;
+    cancelLocal?(): void;
     forgetInitial?(): void;
-    alignLocalPosition?(trackId: string, albumId: string, positionMs: number): void;
-    readLocalState(): { trackId: string; albumId?: string; paused: boolean; ready: boolean; positionMs: number } | null;
+    alignLocalPosition?(trackId: string, albumId: string, positionMs: number, expectedPaused: boolean): void;
+    readLocalState(): LinkLocalState | null;
 };
 type Version = { writer: string; timestamp: number };
 type Clock = {
@@ -109,7 +116,8 @@ function supportedTrack(track: LinkTrack) {
 function validUntil(track: LinkTrack) {
     // V1 sends changes, not periodic playback heartbeats. A connected, unpaused sample
     // remains useful up to its predicted end, but never indefinitely after a silent socket.
-    return track.paused ? track.observedAt + freshnessMs : Math.min(
+    // A pause is a stable server-owned cursor until a later update or disconnect.
+    return track.paused ? Infinity : Math.min(
         track.observedAt + maxPlayingObservationMs,
         track.sampledAt + (track.durationMs - track.progressMs) / track.speed,
     );
@@ -135,7 +143,11 @@ export function createOvertoneLinkController(time: Clock = clock) {
         for (const listener of [...listeners]) { try { listener(); } catch { /* Link UI listeners must not interrupt native playback. */ } }
     }
     function finish(result: LinkTransfer, block = false) {
-        if (pending) time.cancel(pending.timer);
+        if (pending) {
+            time.cancel(pending.timer);
+
+            try { source?.cancelLocal?.(); } catch { /* The local request may already have settled. */ }
+        }
         pending = null;
         transfer = result;
         if (block) blockedThrough = sequence;
@@ -155,18 +167,50 @@ export function createOvertoneLinkController(time: Clock = clock) {
     function stale() {
         return !online || !ready || !track || time.now() >= validUntil(track);
     }
-    function canTakeOver() {
-        if (!enabled || !source || !activeId || activeId === source.localDeviceId || stale() || pending ||
-            sequence <= blockedThrough || !track || !supportedTrack(track)) return false;
+
+    function handoffBlockReason(): LinkBlockReason | undefined {
+        if (!enabled || !source) {
+            return 'native-ineligible';
+        }
+
+        if (!online || !ready || stale()) {
+            return 'connecting';
+        }
+
+        if (!activeId || activeId === source.localDeviceId || pending || sequence <= blockedThrough || !track) {
+            return 'remote-unavailable';
+        }
+
+        if (!supportedTrack(track)) {
+            return 'unsupported';
+        }
+
         const remote = devices.find(device => device.id === activeId);
         const local = devices.find(device => device.local);
-        if (!remote?.online || !remote.canPlay || !local?.online || !local.canPlay) return false;
-        try { return source.canTakeOver() === true; } catch { return false; }
+
+        if (!remote?.online || !remote.canPlay || !local?.online || !local.canPlay) {
+            return 'remote-unavailable';
+        }
+
+        try { return source.canTakeOver() === true ? undefined : source.getHandoffBlockReason?.() ?? 'native-ineligible'; }
+        catch { return 'native-ineligible'; }
+    }
+
+    function canTakeOver() { return handoffBlockReason() === undefined; }
+
+    function localObservation() {
+        try {
+            const local = source?.readLocalState();
+
+            return local?.ready && Number.isFinite(local.positionMs) ? local : null;
+        } catch { return null; }
     }
     function confirmLocal() {
-        if (!pending || transfer !== 'confirming' || !source || activeId !== source.localDeviceId || !track) return;
-        let local: ReturnType<LinkNativeSource['readLocalState']>;
-        try { local = source.readLocalState(); } catch { return; }
+        if (!pending || transfer !== 'confirming' || !source || activeId !== source.localDeviceId || !track) {
+            return;
+        }
+
+        const local = localObservation();
 
         // A server ACK and the right track do not prove the cursor moved. Accept time
         // spent switching devices, but never declare success if a song restarted at zero.
@@ -179,14 +223,18 @@ export function createOvertoneLinkController(time: Clock = clock) {
 
         const latestPosition = Math.min(track.durationMs, pending.positionMs + elapsed);
 
-        if (local.positionMs >= pending.positionMs - 2000 && local.positionMs <= latestPosition + 2000) {
+        const toleranceMs = pending.paused ? 500 : 2000;
+        const tooEarly = local.positionMs < pending.positionMs - toleranceMs;
+        const tooLate = local.positionMs > latestPosition + toleranceMs;
+
+        if (!tooEarly && !tooLate) {
             finish('complete');
-        } else if (local.positionMs < pending.positionMs - 2000 && !pending.seekIssued && source.alignLocalPosition) {
+        } else if ((tooEarly || (pending.paused && tooLate)) && !pending.seekIssued && source.alignLocalPosition) {
             // The native V1 reply may contain progress at the last pause/seek, not at takeover.
-            // Correct only an early cursor, once, on this device after authenticated ownership.
+            // Correct an early playing cursor or an incorrect paused cursor once after authenticated ownership.
             pending.seekIssued = true;
 
-            try { source.alignLocalPosition(track.id, track.albumId, latestPosition); } catch { /* Wait for actual local confirmation. */ }
+            try { source.alignLocalPosition(track.id, track.albumId, latestPosition, pending.paused); } catch { /* Wait for actual local confirmation. */ }
         }
     }
     function update(event: LinkNativeEvent) {
@@ -266,8 +314,9 @@ export function createOvertoneLinkController(time: Clock = clock) {
             else if (track && key !== pending.trackKey) finish('changed', true);
             else if (activeId === pending.sourceId &&
                 (!devices.some(device => device.id === activeId && device.online && device.canPlay) ||
-                    track?.paused !== pending.paused)) finish('changed', true);
-            else if (activeId === source.localDeviceId && track) {
+                    (track && track.paused !== pending.paused))) {
+                finish('changed', true);
+            } else if (activeId === source.localDeviceId && track) {
                 transfer = 'confirming';
                 confirmLocal();
             }
@@ -319,11 +368,39 @@ export function createOvertoneLinkController(time: Clock = clock) {
             listeners.add(listener);
             return () => { listeners.delete(listener); };
         },
-        getSnapshot(): LinkSnapshot {
+        getSnapshot(includeLocalDetails = true): LinkSnapshot {
+            let displayTrack = track, localPlayback: LinkSnapshot['localPlayback'];
+
+            if (source && activeId === source.localDeviceId && !pending) {
+                const local = includeLocalDetails ? localObservation() : null;
+
+                localPlayback = local ? local.paused ? 'paused' : 'playing' : undefined;
+
+                const sameTrack = track && local?.trackId === track.id && (!track.albumId || local.albumId === track.albumId);
+                const now = time.now();
+
+                // Another device may control this PC. Its last-written status is not proof of what our decoder is playing.
+                if (sameTrack && track && local) {
+                    displayTrack = { ...track, progressMs: Math.max(0, Math.min(track.durationMs, local.positionMs)),
+                        paused: local.paused, sampledAt: now, observedAt: now };
+                } else if (local?.title && Number.isFinite(local.durationMs) && local.durationMs! > 0) {
+                    displayTrack = {
+                        id: local.trackId, albumId: local.albumId ?? '', title: local.title,
+                        artist: local.artist ?? '', cover: local.cover ?? '', context: 'LOCAL',
+                        durationMs: local.durationMs!, progressMs: Math.max(0, Math.min(local.durationMs!, local.positionMs)),
+                        paused: local.paused, speed: 1, sampledAt: now, observedAt: now,
+                    };
+                } else {
+                    displayTrack = null;
+                }
+            }
+
+            const handoffBlock = handoffBlockReason();
+
             return {
-                enabled, available: Boolean(source), online, ready, stale: stale(), activeDeviceId: activeId,
-                devices: devices.map(device => ({ ...device })), track: track ? { ...track } : null,
-                transfer, canTakeOver: canTakeOver(),
+                enabled, available: Boolean(source), online, ready, stale: localPlayback ? !online || !ready : stale(), activeDeviceId: activeId,
+                devices: devices.map(device => ({ ...device })), track: displayTrack ? { ...displayTrack } : null,
+                transfer, localPlayback, canTakeOver: handoffBlock === undefined, handoffBlockReason: handoffBlock,
             };
         },
         refresh() {
@@ -344,7 +421,9 @@ export function createOvertoneLinkController(time: Clock = clock) {
                 requestedAt, speed: track.speed, seekIssued: false, timer };
             transfer = 'requesting';
             let sent = false;
-            try { sent = source.requestLocal(); } catch { sent = false; }
+
+            try { sent = source.requestLocal({ sourceId: activeId, trackId: track.id, albumId: track.albumId, paused: track.paused }); }
+            catch { sent = false; }
             if (!sent && pending) finish('failed', true);
             emit();
             return sent && (transfer as LinkTransfer) !== 'failed';

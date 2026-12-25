@@ -123,18 +123,18 @@ export const overtoneLinkSchema = defineSettingsSection({
             defaultValue: false,
             title: 'Overtone Link',
             description: linkText(
-                'Показывает устройства и текущее воспроизведение. Перенос на этот ПК выполняется только по вашему нажатию.',
-                'Shows your devices and current playback. Handoff to this computer happens only when you choose it.',
+                'Продолжайте на этом компьютере с места, где остановились на другом устройстве. Link подключается автоматически; перенос происходит только по вашему выбору.',
+                'Continue on this computer from where you left off on another device. Link connects automatically and transfers playback only when you choose it.',
             ),
         },
         {
             type: 'toggle',
             key: 'modSettings.overtoneLink.remoteOnly',
             defaultValue: true,
-            title: 'Показывать капсулу только при прослушивании на другом устройстве',
+            title: 'Показывать капсулу только при воспроизведении на другом устройстве',
             description: linkText(
-                'После передачи на этот ПК капсула скроется. Выключите, чтобы список устройств был доступен постоянно.',
-                'The capsule hides after playback moves here. Turn this off to keep the device list on screen.',
+                'Капсула показывает играющий или приостановленный трек на другом устройстве и скрывается после переноса. Выключите, чтобы закрепить список устройств.',
+                'The capsule shows playing or paused playback on another device and hides after handoff. Turn this off to pin the device list.',
             ),
             disabledWhen: (context) => !context.getBoolean('modSettings.overtoneLink.enabled'),
         },
@@ -142,16 +142,8 @@ export const overtoneLinkSchema = defineSettingsSection({
             type: 'note',
             id: 'overtone-link-native',
             text: linkText(
-                'Протокол: Ynison V1. Для переноса нужны доступный эксперимент Ynison, удалённое управление и выключенный автоматический перехват. Другие устройства пока доступны только для наблюдения.',
-                'Protocol: Ynison V1. Handoff requires the available Ynison experiment, remote control enabled, and automatic interception disabled. Other devices are view-only for now.',
-            ),
-        },
-        {
-            type: 'note',
-            id: 'overtone-link-v2',
-            text: linkText(
-                'Используется V1. В Яндекс Музыке 5.133.2 экспериментальный V2 может сменить устройство, не восстановив позицию и воспроизведение. Пока такой перенос не поддерживается.',
-                'V1 is active. The experimental V2 client in Yandex Music 5.133.2 can change devices without restoring the playback position or starting playback. V2 handoff is not supported yet.',
+                'Link использует поддерживаемый протокол Яндекс Музыки автоматически. Перенос сохраняет состояние воспроизведения и позицию. Пока поддерживается перенос на этот компьютер.',
+                'Link automatically uses the supported Yandex Music protocol. Handoff preserves playback state and position. Transfers to this computer are currently supported.',
             ),
         },
     ],

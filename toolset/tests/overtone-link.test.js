@@ -33,7 +33,7 @@ const frame = ({ active = 'browser', track = 't1', writer = active, stamp = 1000
 
 function fixture() {
     assert.equal(typeof createOvertoneLinkController, 'function', 'Overtone Link controller has not been implemented');
-    let now = 1000, localPosition = 20000, listener, requestCount = 0, subscriptions = 0, eligible = true, localReady = false, localTrack = 't1';
+    let now = 1000, localPosition = 20000, listener, requestCount = 0, subscriptions = 0, eligible = true, localReady = false, localTrack = 't1', localPaused = true, lastRequest;
     const timers = new Map(), controller = createOvertoneLinkController({
         now: () => now,
         schedule: (callback, delay) => { const key = Symbol(); timers.set(key, {callback, at:now+delay}); return key; },
@@ -43,20 +43,20 @@ function fixture() {
         localDeviceId: 'local',
         subscribe(callback) { subscriptions++; listener = callback; return () => { subscriptions--; if (listener === callback) listener = null; }; },
         canTakeOver: () => eligible,
-        requestLocal: () => { requestCount++; return true; },
-        readLocalState: () => ({ trackId: localTrack, paused: !localReady, ready: localReady, positionMs: localPosition }),
+        requestLocal: expected => { requestCount++; lastRequest = expected; return true; },
+        readLocalState: () => ({ trackId: localTrack, paused: localPaused, ready: localReady, positionMs: localPosition }),
     };
     const detach = controller.attach(native);
     const emit = state => listener?.({ type: 'state', raw: state, ready: true });
     const advance = time => { now += time; for(const [key,timer] of [...timers]) if(timer.at <= now){timers.delete(key); timer.callback();} };
     return {
-        controller,native,detach,emit,advance, get listener(){return listener}, get requests(){return requestCount}, get subscriptions(){return subscriptions},
+        controller,native,detach,emit,advance, get listener(){return listener}, get requests(){return requestCount}, get lastRequest(){return lastRequest}, get subscriptions(){return subscriptions},
         connected(){listener?.({type:'connection',online:true});},
         disconnected(){listener?.({type:'connection',online:false});},
         setEnabled(value){controller.setEnabled(value);},
         setEligible(value){eligible=value;},
         setPosition(value){localPosition=value;controller.refresh();},
-        setLocalReady(value, track='t1'){localReady=value;localTrack=track;controller.refresh();},
+        setLocalReady(value, track='t1', paused=!value){localReady=value;localTrack=track;localPaused=paused;controller.refresh();},
     };
 }
 function activeFixture(){
@@ -180,7 +180,7 @@ test('native adapter uses only local device selection, keeps server responses, a
     const localState={playerState:{status:{value:'paused'}}};
     let allowed=true;
     const client={
-        deviceConfig:{info:{device_id:'local'}}, isActive:false, isSpectator:false, isUpdateFullStateCompleted:true,
+        deviceConfig:{info:{device_id:'local'}}, isActive:false, isSpectator:false, isUpdateFullStateCompleted:true, linkSessionSpectator:false,
         stateController:{currentState:{active_device_id_optional:'browser'},getLocalPlaybackSnapshot(){return frame().player_state;}},
         connector:{
             state:{connectionState:{value:'CONNECTED'}},
@@ -377,4 +377,65 @@ test('a late Link observer receives split browser updates before the UI mounts, 
     packet({player_state:{status:frame({stamp:3000,progress:40000}).player_state.status}});
     packet({player_state:{player_queue:frame({stamp:3000}).player_state.player_queue}});
     assert.equal(client.takeLinkInitialObservation().player_state.status.progress_ms,40000,'status may also precede its queue');
+});
+
+for (const [sourceId, type] of [['phone','ANDROID'],['browser','WEB']]) {
+    test(sourceId+' paused handoff remains available, preserves the exact cursor and never treats play as success', () => {
+        const f=fixture();
+        const devices=[device(sourceId,type),device('local','WEB_DESKTOP')];
+        f.setEnabled(true);f.connected();
+        f.emit(frame({active:sourceId,devices,paused:true,progress:36000,stamp:1000}));
+        f.advance(65000);
+        const remote=f.controller.getSnapshot();
+        assert.equal(remote.stale,false);
+        assert.equal(remote.canTakeOver,true);
+        const targets=[];f.native.alignLocalPosition=(id,album,position)=>targets.push([id,position]);
+        assert.equal(f.controller.requestLocal(),true);
+        assert.deepEqual(f.lastRequest,{sourceId,trackId:'t1',albumId:'',paused:true});
+        f.emit(frame({active:'local',devices,paused:true,progress:36000,stamp:66500}));
+        f.setPosition(37000);f.setLocalReady(true,'t1',false);
+        assert.equal(f.controller.getSnapshot().transfer,'confirming','playing must never confirm paused transfer');
+        assert.deepEqual(targets,[]);
+        f.setLocalReady(true,'t1',true);
+        assert.deepEqual(targets,[['t1',36000]],'correct an early or late paused cursor once');
+        f.setPosition(36000);
+        assert.equal(f.controller.getSnapshot().transfer,'complete');
+        assert.equal(f.controller.getSnapshot().track.paused,true);
+        assert.equal(f.requests,1);
+    });
+}
+test('local ownership uses measured local playback, not a stale song reported by the phone controller', () => {
+    const f=activeFixture();
+    f.emit(frame({active:'local',writer:'phone',track:'wrong-old-song',stamp:2000,progress:69000}));
+    f.setLocalReady(true,'actual-song');f.setPosition(36000);
+    const s=f.controller.getSnapshot();
+    assert.equal(s.activeDeviceId,'local');
+    assert.equal(s.localPlayback,'playing');
+    assert.equal(s.track,null,'do not present the phone controller’s stale raw track as the local song');
+    f.emit(frame({active:'local',writer:'phone',track:'actual-song',stamp:3000,progress:69000}));
+    const synced=f.controller.getSnapshot();
+    assert.equal(synced.track.id,'actual-song');
+    assert.equal(synced.track.progressMs,36000,'local progress is the actual measured cursor');
+});
+
+test('native readback uses the selected paused entity cursor and rejects old playing media', () => {
+    const client={deviceConfig:{info:{device_id:'local'}},isActive:true,isUpdateFullStateCompleted:true,isSpectator:false,linkSessionSpectator:false,
+        stateController:{getLocalPlaybackSnapshot:()=>({playerState:frame({active:'local',paused:true}).player_state})},
+        connector:{state:{connectionState:{value:'CONNECTED'}}}};
+    const entity={data:{meta:{id:'t1',title:'Current'}}}, pair={entity,positionSec:36};
+    const media={pulseSyncPlaybackEntity:{},pendingGaplessPlay:{}};
+    const playback={queueState:{currentEntity:{value:pair}},currentMediaPlayer:{value:media},playerState:{status:{value:'paused'},progress:{value:{position:0,duration:120}}}};
+    const calls=[];const source=nativeAdapter()(client,()=>true,()=>playback,seconds=>calls.push(seconds));
+    assert.equal(source.readLocalState().positionMs,36000);
+    source.alignLocalPosition('t1','',35000,true);
+    assert.deepEqual(calls,[],'do not use gapless seek that could start playback on a paused transfer');
+    media.pendingGaplessPlay=null;
+    source.alignLocalPosition('t1','',35000,true);
+    assert.deepEqual(calls,[35]);
+    playback.playerState.status.value='playing';
+    assert.equal(source.readLocalState(),null,'previous media cannot confirm the new track');
+    media.pulseSyncPlaybackEntity=entity;
+    media.currentAudioElement={value:{currentTime:42,readyState:2,seeking:false}};
+    assert.equal(source.readLocalState().positionMs,42000);
+    assert.equal(source.readLocalState().paused,false);
 });

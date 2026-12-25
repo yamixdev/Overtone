@@ -176,7 +176,7 @@ test('auto capsule follows browser → this PC → browser, stays quiet at idle,
     show({...local,transfer:'confirming'});assert.equal(host.hidden,false);
     show({...local,transfer:'complete'});assert.equal(host.hidden,true);assert.equal(host.querySelector('[role=dialog]').hidden,true);
     show(snapshot);assert.equal(host.hidden,false);assert.equal(host.querySelector('[aria-controls]'),trigger);
-    show({...snapshot,track:{...snapshot.track,paused:true}});assert.equal(host.hidden,true);
+    show({...snapshot,track:{...snapshot.track,paused:true}});assert.equal(host.hidden,false,'a paused remote track can be transferred at its last position');
     show({...snapshot,stale:true});assert.equal(host.hidden,true);
     show(empty,false);assert.equal(host.hidden,false);
     show(empty);assert.equal(host.hidden,true);
@@ -204,5 +204,23 @@ test('auto mode distinguishes a timed out local player from a confirmed transfer
     show('timeout');assert.equal(host.hidden,false,'an unconfirmed switch must not look successful');
     assert.match(host.querySelector('[aria-controls]').textContent,/Перенос не подтверждён/);
     t.mock.timers.tick(10000);show('timeout');assert.equal(host.hidden,true);
+    f.view.destroy();f.dom.window.close();
+});
+
+test('paused remote capsule describes the last position, while locally controlled playback is not a remote handoff', () => {
+    const f=fixture(),host=f.doc.querySelector('[data-overtone-link]');
+    const show=s=>f.view.render(s,{visible:true,language:'ru',positionMs:30000,remoteOnly:true});
+    show({...snapshot,track:{...snapshot.track,paused:true}});
+    assert.equal(host.hidden,false);
+    assert.equal(host.dataset.playing,'false');
+    host.querySelector('[aria-controls]').click();
+    assert.match(host.textContent,/на паузе/i);
+    assert.equal(host.querySelector('[data-link-action="takeover"]').disabled,false);
+    const local={...snapshot,activeDeviceId:'local',localPlayback:'playing',track:null,canTakeOver:false,
+        devices:snapshot.devices.map(d=>({...d,active:d.local}))};
+    show(local);assert.equal(host.hidden,true);
+    f.render(local);host.querySelector('[aria-controls]').click();
+    assert.match(host.textContent,/играет здесь/i);
+    assert.doesNotMatch(host.textContent,/Synthetic track/);
     f.view.destroy();f.dom.window.close();
 });

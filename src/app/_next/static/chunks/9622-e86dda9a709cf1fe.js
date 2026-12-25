@@ -314,9 +314,11 @@
                         h = ['Bearer', 'v2', encodeURIComponent(JSON.stringify(u))];
                     ((this.socket = new WebSocket(d, h)),
                         this.socket.addEventListener('message', (e) => {
+                            if (e.currentTarget !== this.socket) return;
                             this.onReceiveMessage(e);
                         }),
-                        this.socket.addEventListener('error', () => {
+                        this.socket.addEventListener('error', (event) => {
+                            if (event.currentTarget !== this.socket) return;
                             let e = this.state.connectionState.value,
                                 t = this.reconnectAttempts < this.connectorConfig.reconnectAttemptsLimit,
                                 i = new C.Z('Error in connection to hub', {
@@ -325,10 +327,12 @@
                             (this.emitter.emit(r.H.CONNECTION_ERROR, { destination: a.t.HUB, error: i, shouldReconnect: t }),
                                 t ? this.reconnect() : ((this.state.connectionState.value = n.i.DISCONNECTED), (this.reconnectAttempts = 0)));
                         }),
-                        this.socket.addEventListener('open', () => {
+                        this.socket.addEventListener('open', (event) => {
+                            if (event.currentTarget !== this.socket) return;
                             ((this.state.connectionState.value = n.i.CONNECTED), this.emitter.emit(r.H.CONNECTED, {}));
                         }),
                         this.socket.addEventListener('close', (e) => {
+                            if (e.currentTarget !== this.socket) return;
                             ((this.state.connectionState.value = n.i.DISCONNECTED), this.clearConnection());
                             let t = e.reason.includes(S);
                             this.emitter.emit(r.H.DISCONNECTED, { trigger: t ? s.d.CLIENT : s.d.SERVER, event: e });
@@ -1468,8 +1472,12 @@
             class O {
                 takeLinkInitialObservation() {
                     const initial = this.linkInitialObservation;
-                    if (!initial || !this.isUpdateFullStateCompleted || Date.now() - initial.receivedAt > 600000) return null;
-                    return initial.raw;
+                    if (!initial || !this.isUpdateFullStateCompleted) return null;
+                    const raw = initial.raw, owner = raw.active_device_id_optional;
+                    const pausedOwner = raw.player_state?.status?.paused === true && owner &&
+                        raw.devices?.some(device => device.info?.device_id === owner && !device.is_offline);
+                    if (!pausedOwner && Date.now() - initial.receivedAt > 600000) return null;
+                    return raw;
                 }
                 enableLinkObservation() {
                     this.linkObservationEnabled = true;
@@ -1477,6 +1485,30 @@
                 forgetLinkInitialObservation() {
                     this.linkObservationEnabled = false;
                     this.linkInitialObservation = null;
+                    this.cancelLinkHandoff();
+                }
+                expectLinkHandoff(expected) {
+                    if (!this.isUpdateFullStateCompleted || this.isSpectator || this.linkSessionSpectator !== false || this.isActive ||
+                        !expected?.sourceId || !expected.trackId || typeof expected.paused !== 'boolean') return false;
+                    const seen = this.takeLinkInitialObservation();
+                    const queue = seen?.player_state?.player_queue;
+                    const item = queue?.playable_list?.[queue.current_playable_index];
+                    if (seen?.active_device_id_optional !== expected.sourceId || String(item?.playable_id ?? '') !== expected.trackId ||
+                        String(item?.album_id_optional ?? '') !== expected.albumId || seen.player_state.status?.paused !== expected.paused) return false;
+                    this.pendingLinkHandoff = { ...expected, deadline: Date.now() + 8000 };
+                    return true;
+                }
+                cancelLinkHandoff() { this.pendingLinkHandoff = null; }
+                acceptsLinkHandoff(raw) {
+                    const pending = this.pendingLinkHandoff;
+                    if (!pending) return false;
+                    if (Date.now() > pending.deadline) { this.cancelLinkHandoff(); return false; }
+                    if (raw.active_device_id_optional === pending.sourceId) return false;
+                    this.cancelLinkHandoff();
+                    const queue = raw.player_state?.player_queue, item = queue?.playable_list?.[queue.current_playable_index];
+                    return this.linkSessionSpectator === false && raw.active_device_id_optional === this.deviceConfig.info.device_id &&
+                        String(item?.playable_id ?? '') === pending.trackId && String(item?.album_id_optional ?? '') === pending.albumId &&
+                        raw.player_state.status?.paused === pending.paused;
                 }
                 get isActive() {
                     let e = this.stateController.currentState.active_device_id_optional;
@@ -1522,9 +1554,10 @@
                     this.updateFullStateCompletion(t);
                     if (this.linkObservationEnabled && this.isUpdateFullStateCompleted)
                         this.linkInitialObservation = mergeLinkObservation(this.linkInitialObservation, raw, Date.now());
+                    const confirmedLinkHandoff = this.acceptsLinkHandoff(raw);
                     if (!this.shouldIgnoreMessage(t)) {
                         let i = this.processMessageState(e, t);
-                        if (this.localState?.awaitingServerState && t.isCurrentUpdateFullStateMessage) i.skipVersionCompare = true;
+                        if (confirmedLinkHandoff || (this.localState?.awaitingServerState && t.isCurrentUpdateFullStateMessage)) i.skipVersionCompare = true;
                         this.stateController.updateState(Object.assign(Object.assign({}, i), { isStateForRestore: t.isCurrentUpdateFullStateMessage }));
                     }
                     if (this.isUpdateFullStateCompleted) this.localState?.onServerState(e.rawData);
@@ -1563,6 +1596,7 @@
                 }
                 updateFullStateCompletion(e) {
                     this.isUpdateFullStateCompleted = this.isUpdateFullStateCompleted || e.isCurrentUpdateFullStateMessage;
+                    if (e.isCurrentUpdateFullStateMessage) this.linkResyncPending = false;
                 }
                 shouldOverridePauseState(e) {
                     return (e.isCurrentUpdateFullStateMessage && e.deviceTransition.willStayPassive) || e.deviceTransition.willBecomePassive;
@@ -1654,6 +1688,7 @@
                     }
                 }
                 onConnected() {
+                    this.linkSessionSpectator = this.isSpectator;
                     this.updateFullStateMessageRid = this.connector.updateFullState(
                         b(
                             this.createOutgoingDeviceData(),
@@ -1668,6 +1703,8 @@
                 onDisconnected() {
                     ((this.isUpdateFullStateCompleted = !1), (this.updateFullStateMessageRid = null));
                     this.linkInitialObservation = null;
+                    this.linkSessionSpectator = null;
+                    this.cancelLinkHandoff();
                 }
                 interceptActivity() {
                     let e = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : u.sO.INTERCEPT_EAGER;
@@ -1701,6 +1738,7 @@
                         (this.deviceConfig = e.deviceConfig),
                         (this.variables = e.variables),
                         (this.logger = e.logger));
+                    this.linkSessionSpectator = null;
                     let t = (0, g.c)();
                     this.stateController = new f({ deviceConfig: this.deviceConfig });
                     let i = !0 === e.variables.newConnector ? S.P : C.K;

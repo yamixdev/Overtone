@@ -1,0 +1,250 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+let createOvertoneLinkController;
+try {
+    ({ createOvertoneLinkController } = require('../../webModules/pulsesyncRuntime/src/features/overtoneLinkState.ts'));
+} catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+}
+
+const device = (id, type = 'WEB', options = {}) => ({
+    info: { device_id: id, title: id, type, app_name: 'fixture' },
+    capabilities: { can_be_player: true },
+    is_offline: false,
+    ...options,
+});
+const frame = ({ active = 'browser', track = 't1', writer = active, stamp = 1000, paused = false, devices = [device('browser'), device('local','WEB_DESKTOP')], progress = 20000 } = {}) => ({
+    active_device_id_optional: active,
+    devices,
+    player_state: {
+        player_queue: {
+            entity_type: 'PLAYLIST',
+            current_playable_index: 0,
+            playable_list: [{ playable_id: track, playable_type: 'TRACK', title: 'Track '+track, cover_url_optional: 'fixture-cover' }],
+            version: { device_id: writer, timestamp_ms: stamp },
+        },
+        status: { version: { device_id: writer, timestamp_ms: stamp }, paused, progress_ms: progress, duration_ms: 120000, playback_speed: 1 },
+    },
+});
+
+function fixture() {
+    assert.equal(typeof createOvertoneLinkController, 'function', 'Overtone Link controller has not been implemented');
+    let now = 1000, listener, requestCount = 0, subscriptions = 0, eligible = true, localReady = false, localTrack = 't1';
+    const timers = new Map(), controller = createOvertoneLinkController({
+        now: () => now,
+        schedule: (callback, delay) => { const key = Symbol(); timers.set(key, {callback, at:now+delay}); return key; },
+        cancel: key => timers.delete(key),
+    });
+    const native = {
+        localDeviceId: 'local',
+        subscribe(callback) { subscriptions++; listener = callback; return () => { subscriptions--; if (listener === callback) listener = null; }; },
+        canTakeOver: () => eligible,
+        requestLocal: () => { requestCount++; return true; },
+        readLocalState: () => ({ trackId: localTrack, paused: !localReady, ready: localReady }),
+    };
+    const detach = controller.attach(native);
+    const emit = state => listener?.({ type: 'state', raw: state, ready: true });
+    const advance = time => { now += time; for(const [key,timer] of [...timers]) if(timer.at <= now){timers.delete(key); timer.callback();} };
+    return {
+        controller,native,detach,emit,advance, get listener(){return listener}, get requests(){return requestCount}, get subscriptions(){return subscriptions},
+        connected(){listener?.({type:'connection',online:true});},
+        disconnected(){listener?.({type:'connection',online:false});},
+        setEnabled(value){controller.setEnabled(value);},
+        setEligible(value){eligible=value;},
+        setLocalReady(value, track='t1'){localReady=value;localTrack=track;controller.refresh();},
+    };
+}
+function activeFixture(){
+    const f=fixture();f.setEnabled(true);f.connected();f.emit(frame());return f;
+}
+test('Link is opt-in and clears all remote state and subscriptions on disable or account replacement', () => {
+    const f=fixture();
+    assert.equal(f.subscriptions,0);
+    f.setEnabled(true); f.connected(); f.emit(frame());
+    assert.equal(f.subscriptions,1);
+    assert.equal(f.controller.getSnapshot().activeDeviceId,'browser');
+    const oldListener=f.listener;
+    f.setEnabled(false);
+    assert.equal(f.subscriptions,0);
+    assert.equal(f.controller.getSnapshot().track,null);
+    oldListener({type:'state',raw:frame(),ready:true});
+    assert.equal(f.controller.getSnapshot().track,null);
+    f.setEnabled(true);f.connected();f.emit(frame()); f.detach();
+    assert.equal(f.controller.getSnapshot().track,null);
+});
+test('read-only raw observer keeps fresh track and progress while passive and does not mistake last writer for active device', () => {
+    const f=activeFixture();
+    f.emit(frame({track:'t2',writer:'phone',stamp:2000,progress:40000,devices:[device('browser'),device('phone','ANDROID'),device('local','WEB_DESKTOP')]}));
+    const s=f.controller.getSnapshot();
+    assert.equal(s.activeDeviceId,'browser');
+    assert.equal(s.track.id,'t2');
+    assert.equal(s.track.progressMs,40000);
+    assert.equal(s.devices.find(d=>d.id==='browser').active,true);
+    assert.equal(s.devices.find(d=>d.id==='phone').active,false);
+    assert.equal(f.requests,0);
+});
+test('obsolete raw status and queue from the same writer cannot replace a newer snapshot', () => {
+    const f=activeFixture();
+    f.emit(frame({track:'t2',stamp:3000,progress:30000}));
+    f.emit(frame({track:'t1',stamp:2000,progress:1000}));
+    assert.equal(f.controller.getSnapshot().track.id,'t2');
+    assert.equal(f.controller.getSnapshot().track.progressMs,30000);
+});
+test('removed and offline devices replace the previous device list and block unsafe takeover', () => {
+    const f=activeFixture();
+    f.emit(frame({devices:[device('browser'),device('phone','ANDROID'),device('local','WEB_DESKTOP')]}));
+    f.emit({devices:[device('browser','WEB',{is_offline:true}),device('local','WEB_DESKTOP')]});
+    const s=f.controller.getSnapshot();
+    assert.deepEqual(s.devices.map(d=>d.id).sort(),['browser','local']);
+    assert.equal(s.devices.find(d=>d.id==='browser').online,false);
+    assert.equal(f.controller.requestLocal(),false);
+    assert.equal(f.requests,0);
+});
+test('an active-device change without matching track state clears the previous track', () => {
+    const f=activeFixture();
+    f.emit({active_device_id_optional:'phone',devices:[device('phone','ANDROID'),device('local','WEB_DESKTOP')]});
+    assert.equal(f.controller.getSnapshot().track,null);
+    assert.equal(f.controller.requestLocal(),false);
+});
+test('remote-to-local handoff sends exactly one request and waits for server ownership and local playback readiness', () => {
+    const f=activeFixture();
+    assert.equal(f.controller.requestLocal(),true);
+    assert.equal(f.controller.requestLocal(),false);
+    assert.equal(f.requests,1);
+    assert.equal(f.controller.getSnapshot().activeDeviceId,'browser');
+    assert.equal(f.controller.getSnapshot().transfer,'requesting');
+    f.emit(frame({active:'local',stamp:2000}));
+    assert.equal(f.controller.getSnapshot().transfer,'confirming');
+    f.setLocalReady(true,'other');
+    assert.equal(f.controller.getSnapshot().transfer,'confirming');
+    f.setLocalReady(true,'t1');
+    assert.equal(f.controller.getSnapshot().transfer,'complete');
+    assert.equal(f.requests,1);
+});
+test('timeout never plays, retransmits or rolls back, and requires a fresh packet before another explicit try', () => {
+    const f=activeFixture();
+    f.controller.requestLocal();
+    f.advance(10000);
+    assert.equal(f.controller.getSnapshot().transfer,'timeout');
+    assert.equal(f.controller.requestLocal(),false);
+    assert.equal(f.requests,1);
+    f.emit(frame({stamp:3000}));
+    assert.equal(f.controller.requestLocal(),true);
+    assert.equal(f.requests,2);
+});
+test('source changes, disconnects, stale data and unavailable eligibility abort or deny handoff', () => {
+    const f=activeFixture();
+    f.setEligible(false); assert.equal(f.controller.requestLocal(),false);
+    f.setEligible(true); f.advance(35000); assert.equal(f.controller.requestLocal(),false);
+    f.emit(frame({stamp:50000}));assert.equal(f.controller.requestLocal(),true);
+    f.emit(frame({track:'different',stamp:51000}));
+    assert.equal(f.controller.getSnapshot().transfer,'changed');
+    f.disconnected(); assert.equal(f.controller.getSnapshot().track,null);
+    assert.equal(f.controller.requestLocal(),false);
+    assert.equal(f.requests,1);
+});
+test('a late server ownership update after timeout is not misreported as a completed transfer', () => {
+    const f=activeFixture();f.controller.requestLocal();f.advance(10000);
+    f.emit(frame({active:'local',stamp:50000}));f.setLocalReady(true);
+    assert.equal(f.controller.getSnapshot().activeDeviceId,'local');
+    assert.notEqual(f.controller.getSnapshot().transfer,'complete');
+    assert.equal(f.requests,1);
+});
+test('native V1 device diff notices device removal even without volume, status or other changes', () => {
+    const source=fs.readFileSync(path.resolve(__dirname,'../../src/app/_next/static/chunks/9622-e86dda9a709cf1fe.js'),'utf8');
+    const start=source.indexOf('calculateDevicesDiff(e) {'),end=source.indexOf('calculateEntityIdDiff(e) {',start);
+    assert(start>=0&&end>start);
+    const method=vm.runInNewContext('({'+source.slice(start,end).trim()+'})').calculateDevicesDiff;
+    const a=device('browser'),b=device('phone','ANDROID');
+    const native={state:{devices:[a,b]},options:{deviceConfig:{info:{device_id:'local'}}},diff:{}};
+    method.call(native,{newState:{devices:[a]}});
+    assert.equal(native.diff.devices.length,1);
+    assert.equal(native.diff.devices[0].info.device_id,'browser');
+});
+function nativeAdapter() {
+    const source=fs.readFileSync(path.resolve(__dirname,'../../src/app/_next/static/chunks/app/(product)/layout-96e01d0e5659cf99.js'),'utf8');
+    const begin='// for PulseSync: BEGIN explicit Overtone Link V1 adapter';
+    const end='// for PulseSync: END explicit Overtone Link V1 adapter';
+    assert(source.includes(begin),'native V1 Link adapter missing');
+    const code=source.slice(source.indexOf(begin)+begin.length,source.indexOf(end));
+    return vm.runInNewContext(code+'\ncreateOvertoneLinkNativeSource', {});
+}
+test('native adapter uses only local device selection, keeps server responses, and never mutates ownership optimistically', () => {
+    const calls=[], listeners=new Map();
+    const localState={playerState:{status:{value:'paused'}}};
+    let allowed=true;
+    const client={
+        deviceConfig:{info:{device_id:'local'}}, isActive:false, isSpectator:false, isUpdateFullStateCompleted:true,
+        stateController:{currentState:{active_device_id_optional:'browser'},getLocalPlaybackSnapshot(){return frame().player_state;}},
+        connector:{
+            state:{connectionState:{value:'CONNECTED'}},
+            on(event,callback){listeners.set(event,callback);return ()=>listeners.delete(event);},
+            updateActiveDevice(...args){calls.push(args);return 'mock-rid';},
+        },
+    };
+    const source=nativeAdapter()(client,()=>allowed,()=>localState);
+    const received=[];const off=source.subscribe(event=>received.push(event));
+    assert.equal(received[0].online,true);
+    assert.equal(source.canTakeOver(),true);
+    assert.equal(source.requestLocal(),true);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0][0].device_id_optional,'local');
+    assert.equal(calls[0][2],true);
+    assert.equal(client.stateController.currentState.active_device_id_optional,'browser');
+    listeners.get('RECEIVE_MESSAGE')({rawData:frame({active:'local'})});
+    assert.equal(received.at(-1).raw.active_device_id_optional,'local');
+    listeners.get('MESSAGE_LOST')({update_active_device:{device_id_optional:'other'}});
+    assert.equal(received.at(-1).type,'state');
+    listeners.get('MESSAGE_LOST')({update_active_device:{device_id_optional:'local'}});
+    assert.equal(received.at(-1).type,'request-lost');
+    allowed=false;assert.equal(source.requestLocal(),false);
+    allowed=true;localState.playerState.status.value='playing';assert.equal(source.requestLocal(),false);
+    off();assert.equal(listeners.size,0);
+});
+test('both native V1 connectors preserve their default behavior and allow observing the requested active-device response', () => {
+    const source=fs.readFileSync(path.resolve(__dirname,'../../src/app/_next/static/chunks/9622-e86dda9a709cf1fe.js'),'utf8');
+    const matches=Array.from(source.matchAll(/updateActiveDevice\([^)]*\)\s*\{[\s\S]*?\n\s*\}/g));
+    assert.equal(matches.length,2);
+    for(const match of matches){
+        const helper={I:()=>({request:{},rid:'r'})};
+        const method=vm.runInNewContext('({'+match[0]+'})',{f:helper,l:helper}).updateActiveDevice;
+        const statuses=[];const context={sendRequest(){},historyController:{onMessageSent(_id,options){statuses.push(options.ignoreResponse);}}};
+        method.call(context,{device_id_optional:null});
+        method.call(context,{device_id_optional:'local'},undefined,true);
+        assert.deepEqual(statuses,[true,false]);
+    }
+});
+test('status-only updates from the same active device reflect pause and position without losing track metadata', () => {
+    const f=activeFixture();
+    f.emit({player_state:{status:{paused:true,progress_ms:30000,duration_ms:120000,playback_speed:1,version:{device_id:'browser',timestamp_ms:2000}}}});
+    const track=f.controller.getSnapshot().track;
+    assert.equal(track.id,'t1');assert.equal(track.paused,true);assert.equal(track.progressMs,30000);
+});
+test('position advances only while playing, caps at duration and does not invent progress past the freshness horizon', () => {
+    const { linkPosition }=require('../../webModules/pulsesyncRuntime/src/features/overtoneLinkState.ts');
+    const f=activeFixture();
+    const track=f.controller.getSnapshot().track;
+    assert.equal(linkPosition(track,2000),21000);
+    assert.equal(linkPosition({...track,paused:true},2000),20000);
+    assert.equal(linkPosition({...track,progressMs:115000},10000),120000);
+    assert.equal(linkPosition(track,100000),50000);
+});
+test('a repeated server snapshot keeps its original progress anchor instead of jumping backwards', () => {
+    const { linkPosition }=require('../../webModules/pulsesyncRuntime/src/features/overtoneLinkState.ts');
+    const f=activeFixture(); f.advance(40000); f.emit(frame());
+    assert.equal(linkPosition(f.controller.getSnapshot().track,41000),60000);
+});
+test('a full state without optional active device clears the last owner', () => {
+    const f=activeFixture(); const noOwner=frame(); delete noOwner.active_device_id_optional;
+    f.emit(noOwner); assert.equal(f.controller.getSnapshot().activeDeviceId,null);
+    assert.equal(f.controller.getSnapshot().track,null);
+});
+test('a UI observer exception does not break native state updates', () => {
+    const f=activeFixture(); f.controller.subscribe(()=>{throw Error('fixture UI error');});
+    assert.doesNotThrow(()=>f.emit(frame({track:'t2',stamp:2000})));
+    assert.equal(f.controller.getSnapshot().track.id,'t2');
+});

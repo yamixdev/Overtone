@@ -1062,7 +1062,7 @@ const handleApplicationEvents = (window) => {
         }
     });
     ipcRegistry.on(events_js_1.Events.YNISON_STATE, (event, data) => {
-        eventsLogger.info(`Event received`, events_js_1.Events.YNISON_STATE, data);
+        eventsLogger.info(`Event received`, events_js_1.Events.YNISON_STATE);
         (0, scrobbleManager_js_1.handlePlayingStateEventFromYnison)(structuredClone(data));
         (0, discordRichPresence_js_1.fromYnisonState)(structuredClone(data));
     });

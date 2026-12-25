@@ -241,9 +241,9 @@
                         { request: n, rid: o } = (0, f.I)({ update_playing_status: i }, t);
                     return (this.sendRequest(n), this.historyController.onMessageSent(o, { ignoreResponse: !0 }), o);
                 }
-                updateActiveDevice(e, t) {
+                updateActiveDevice(e, t, retainResponse = false) {
                     let { request: i, rid: n } = (0, f.I)({ update_active_device: e }, t);
-                    return (this.sendRequest(i), this.historyController.onMessageSent(n, { ignoreResponse: !0 }), n);
+                    return (this.sendRequest(i), this.historyController.onMessageSent(n, { ignoreResponse: !retainResponse }), n);
                 }
                 updateSessionParams(e, t) {
                     let { request: i, rid: n } = (0, f.I)({ update_session_params: e }, t);
@@ -977,7 +977,8 @@
                             let t = e.find((e) => e.info.device_id === i.info.device_id);
                             if (!t || t.is_offline !== i.is_offline) return { isAnyoneConnectionChanged: !0, changedConnectionStatusDevice: i };
                         }
-                        return { isAnyoneConnectionChanged: !1 };
+                        let removed = e.find((device) => !t.some((next) => next.info.device_id === device.info.device_id));
+                        return { isAnyoneConnectionChanged: Boolean(removed), changedConnectionStatusDevice: removed };
                     })(this.state.devices, t.devices);
                     (c && (this.diff.changedConnectionStatusDevice = c), ((r && s) || a) && (this.diff.devices = t.devices));
                 }
@@ -1434,6 +1435,10 @@
                         this.stateController.on(o.PARSING_ERROR, this.metricsController.onYnisonStateParsingError.bind(this.metricsController)));
                 }
                 onMessageReceived(e) {
+                    // Link retains its explicit request response. A partial acknowledgement is not a full native player state.
+                    const raw = e.rawData;
+                    if (!raw?.player_state?.status || !raw?.player_state?.player_queue ||
+                        !Array.isArray(raw.devices)) return;
                     // for PulseSync: BEGIN forward state changes from other Ynison devices to the desktop bridge
                     const sourceDeviceId = e.rawData?.player_state?.status?.version?.device_id;
                     if (sourceDeviceId && sourceDeviceId !== this.deviceConfig.info.device_id) {
@@ -2014,9 +2019,9 @@
                         { request: n, rid: o } = (0, l.I)({ update_playing_status: i }, t);
                     return (this.sendRequest(n), this.historyController.onMessageSent(o, { ignoreResponse: !0 }), o);
                 }
-                updateActiveDevice(e, t) {
+                updateActiveDevice(e, t, retainResponse = false) {
                     let { request: i, rid: n } = (0, l.I)({ update_active_device: e }, t);
-                    return (this.sendRequest(i), this.historyController.onMessageSent(n, { ignoreResponse: !0 }), n);
+                    return (this.sendRequest(i), this.historyController.onMessageSent(n, { ignoreResponse: !retainResponse }), n);
                 }
                 updateSessionParams(e, t) {
                     let { request: i, rid: n } = (0, l.I)({ update_session_params: e }, t);

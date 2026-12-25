@@ -5618,6 +5618,56 @@
             const pulseSyncYnisonV2LocalRestoreSupported = false;
             const pulseSyncUseYnisonV2 = (experiments) => pulseSyncYnisonV2LocalRestoreSupported && experiments.checkExperiment(sT.z.WebNextYnisonV2, 'on');
             // for PulseSync: END retain the native Ynison V1 contract until local restore supports V2
+            // for PulseSync: BEGIN explicit Overtone Link V1 adapter
+            function createOvertoneLinkNativeSource(client, canUse, readPlayback) {
+                const localDeviceId = client.deviceConfig.info.device_id;
+                const connected = () => client.connector.state?.connectionState?.value === 'CONNECTED';
+                const localStatus = () => readPlayback()?.playerState?.status?.value;
+                const canTakeOver = () => {
+                    const status = localStatus();
+                    return canUse() && connected() && client.isUpdateFullStateCompleted &&
+                        !client.isSpectator && !client.isActive && !!status &&
+                        !['playing', 'loadingMediaSource', 'buffering'].includes(status);
+                };
+                return {
+                    localDeviceId,
+                    canTakeOver,
+                    subscribe(listener) {
+                        const cleanups = [
+                            client.connector.on('RECEIVE_MESSAGE', (message) => listener({
+                                type: 'state', raw: message.rawData, ready: client.isUpdateFullStateCompleted,
+                            })),
+                            client.connector.on('CONNECTED', () => listener({ type: 'connection', online: true })),
+                            client.connector.on('DISCONNECTED', () => listener({ type: 'connection', online: false })),
+                            client.connector.on('HUB_ERROR', () => listener({ type: 'connection', online: false })),
+                            client.connector.on('MESSAGE_LOST', (message) => {
+                                if (message?.update_active_device?.device_id_optional === localDeviceId)
+                                    listener({ type: 'request-lost' });
+                            }),
+                        ];
+                        listener({ type: 'connection', online: connected() });
+                        return () => cleanups.forEach((cleanup) => cleanup());
+                    },
+                    requestLocal() {
+                        if (!canTakeOver()) return false;
+                        // The normal V1 command chooses only this player's real identity. No optimistic owner change or playback call.
+                        client.connector.updateActiveDevice({ device_id_optional: localDeviceId }, undefined, true);
+                        return true;
+                    },
+                    readLocalState() {
+                        const snapshot = client.stateController.getLocalPlaybackSnapshot?.()?.playerState;
+                        const queue = snapshot?.player_queue;
+                        const item = queue?.playable_list?.[queue.current_playable_index];
+                        const status = localStatus();
+                        if (!item?.playable_id || !['playing', 'paused'].includes(status)) return null;
+                        return {
+                            trackId: String(item.playable_id), albumId: String(item.album_id_optional ?? ''),
+                            paused: status === 'paused', ready: true,
+                        };
+                    },
+                };
+            }
+            // for PulseSync: END explicit Overtone Link V1 adapter
 
             a.d(t, { SonataProvider: () => ny });
             // for PulseSync: BEGIN sample the active track clock for Discord
@@ -16332,7 +16382,7 @@
                 },
                 sY = (0, C.PA)((e) => {
                     let { sonata: t, isYnisonDisabled: pulseSyncYnisonDisabled } = e,
-                        { experiments: a, slam: r, user: h, freeAccess: f } = (0, si.g)(),
+                        { experiments: a, slam: r, user: h, freeAccess: f, sonataState: linkSonataState } = (0, si.g)(),
                         i = (0, sf.N)(),
                         s = (0, sM.M)(),
                         n = (0, sU.L)(
@@ -16364,6 +16414,28 @@
                     if (n) setTimeout(() => s.localState.onConnectionDisabled(), 0);
                 }, [t, h.isAuthorized, f.isFreeUser, n, s]);
                 // for PulseSync: END attach eligible Ynison plugins after asynchronous account initialization
+                 // for PulseSync: BEGIN bind Link to the authorized native V1 client lifetime
+                 (0, T.useEffect)(() => {
+                     if (!s || n) return;
+                     let detach;
+                     const register = () => {
+                         if (typeof window.__OVERTONE_LINK_REGISTER_NATIVE__ !== 'function') return;
+                         detach?.();
+                         detach = window.__OVERTONE_LINK_REGISTER_NATIVE__(
+                             createOvertoneLinkNativeSource(s,
+                                 () => !n && o && h.isAuthorized && !f.isFreeUser && linkSonataState.shouldApplyYnisonState &&
+                                     !window.YNISON_INTERCEPT_PLAYBACK && typeof s.stateController.getLocalPlaybackSnapshot === 'function',
+                                 () => window.sonataState),
+                         );
+                     };
+                     register();
+                     document.addEventListener('pulsesync:runtime-ready', register);
+                     return () => {
+                         document.removeEventListener('pulsesync:runtime-ready', register);
+                         detach?.();
+                     };
+                 }, [s, n, o, h.puid, h.isAuthorized, f.isFreeUser, linkSonataState]);
+                 // for PulseSync: END bind Link to the authorized native V1 client lifetime
                 ((0, T.useEffect)(() => {
                         null !== s && s.updateVariables({ connectionType: d, isShadow: u });
                     }, [d, u, s]),

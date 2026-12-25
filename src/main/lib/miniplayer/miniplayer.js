@@ -58,12 +58,9 @@ class MiniPlayer {
             return pos.x >= area.x && pos.y >= area.y && pos.x < area.x + area.width && pos.y < area.y + area.height;
         };
 
-        let scaleFactor = 1;
         if (Number.isFinite(position?.x) && Number.isFinite(position?.y)) {
             const primaryDisplay = electron.screen.getPrimaryDisplay(),
                 nearestDisplay = electron.screen.getDisplayNearestPoint(position) ?? primaryDisplay;
-
-            if (!isMacOS) scaleFactor = 1 / (nearestDisplay.scaleFactor ?? primaryDisplay.scaleFactor);
 
             if (!isWithinDisplayBounds(position, nearestDisplay)) {
                 position = undefined;
@@ -78,8 +75,8 @@ class MiniPlayer {
         const backgroundColor = trackColor && allowedTrackColors ? hex2hsl(trackColor, 20).css : '#141414';
 
         const miniPlayerWindow = new electron.BrowserWindow({
-            width: (dimensions?.width ?? 380) * scaleFactor,
-            height: (dimensions?.height ?? 590) * scaleFactor,
+            width: dimensions?.width ?? 380,
+            height: dimensions?.height ?? 590,
             minWidth: 275,
             minHeight: 200,
             ...(position ? { x: position.x, y: position.y } : { center: true }),

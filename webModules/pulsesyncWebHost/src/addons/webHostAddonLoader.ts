@@ -51,12 +51,20 @@ function shouldPersistQuarantine(failure: IsolatedAddonFailure) {
 function removeAddon(addonId: string) {
     const applied = appliedAddons.get(addonId)
 
-    if (applied?.asset.type === 'web-addon') {
-        window.__PULSESYNC_WEB_HOST__?.unregisterAddon(addonId)
-    }
-
-    applied?.runtime.destroy()
+    if (!applied) return
+    // Remove the generation first: synchronous teardown callbacks must not quarantine
+    // an addon that has already been disabled or replaced.
     appliedAddons.delete(addonId)
+    try {
+        if (applied.asset.type === 'web-addon') window.__PULSESYNC_WEB_HOST__?.unregisterAddon(addonId)
+    } catch (error) {
+        console.warn('[PulseSync WebHost] Failed to unregister addon', addonId, error)
+    }
+    try {
+        applied.runtime.destroy()
+    } catch (error) {
+        console.warn('[PulseSync WebHost] Failed to dispose addon', addonId, error)
+    }
 }
 
 async function persistWebHostQuarantine(addon: WebHostAsset, failure: IsolatedAddonFailure) {
@@ -236,7 +244,11 @@ function startAddon(addon: WebHostAsset) {
             dismissAddonFailure(addon.id)
             void reportRecoveryComplete(addon)
         },
-        error => handleAddonFailure(addon, runtime, getFailure(error)),
+        error => {
+            if (appliedAddons.get(addon.id)?.runtime === runtime) {
+                handleAddonFailure(addon, runtime, getFailure(error))
+            }
+        },
     )
 }
 

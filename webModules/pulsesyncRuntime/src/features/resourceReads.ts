@@ -1,6 +1,7 @@
 import type { PulseSyncResourceTarget, PulseSyncResourceRequest } from '@pulsesync/yamusic-types';
 import { validateResourceTarget, callNativeResource } from './resourceHooks';
 import { copyResourceData, copyNativeResourceData } from './resourceData';
+import { createPendingResourceReads } from './pendingResourceReads';
 
 export type PulseSyncResourceReadTarget = Extract<
     PulseSyncResourceTarget,
@@ -15,9 +16,11 @@ const names = {
 };
 let resolveResource: ((name: string) => any) | undefined;
 let pending = 0;
+const pendingReads = createPendingResourceReads();
 
 export function registerNativeResourceResolver(resolve: (name: string) => any) {
-    if (typeof resolve === 'function') {
+    if (typeof resolve === 'function' && resolveResource !== resolve) {
+        pendingReads.reset();
         resolveResource = resolve;
     }
 }
@@ -82,15 +85,18 @@ export function readResource(
         throw new TypeError('Native transport options are not allowed');
     }
 
-    return withResources(signal, async (resolve, signal) => {
-        const resource = resolve(names[target.resource as keyof typeof names]);
+    const key = JSON.stringify([target.resource, target.method, request]);
+    return pendingReads.run(signal, key, () =>
+        withResources(signal, async (resolve, signal) => {
+            const resource = resolve(names[target.resource as keyof typeof names]);
 
-        if (typeof resource?.[target.method] !== 'function') {
-            throw new Error('Native resource method is unavailable');
-        }
+            if (typeof resource?.[target.method] !== 'function') {
+                throw new Error('Native resource method is unavailable');
+            }
 
-        return copyNativeResourceData(await callNativeResource(resource, target.method, request, signal));
-    });
+            return copyNativeResourceData(await callNativeResource(resource, target.method, request, signal));
+        }),
+    ).then((value) => copyResourceData(value));
 }
 
 export function getNativeLyrics(

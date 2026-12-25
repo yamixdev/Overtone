@@ -1,3 +1,4 @@
+import { createSubscriptionTracker } from './subscriptionTracker'
 import type { PulseSyncResourceReadTarget } from '../../../pulsesyncRuntime/src/features/resourceReads'
 import type { DownloadOperation } from '../../../shared/downloads'
 import type {
@@ -179,7 +180,7 @@ export class IsolatedBridge {
 
     private readonly resourceHooks = new Map<number, PulseSyncResourceHooks>()
     private nextResourceHook = 0
-    private readonly activeResourceCalls = new Map<number, object>()
+    private readonly activeResourceCalls = new Map<number, { cancelled: boolean }>()
     private readonly init: IsolatedInit
     private readonly clientMethods: ReadonlySet<string>
     private readonly pendingCalls = new Map<number, PendingCall>()
@@ -197,6 +198,7 @@ export class IsolatedBridge {
     private readonly fullscreenPlayerListeners = new Set<(snapshot: FullscreenPlayerSnapshot) => void>()
     private readonly localTracksListeners = new Set<(change: LocalTracksChange) => void>()
     private readonly observedListeners = new WeakMap<object, WeakMap<object, unknown>>()
+    private readonly subscriptionTracker = createSubscriptionTracker()
     private currentSettings: Record<string, unknown>
     private nextRequestId = 0
     private started = false
@@ -494,7 +496,8 @@ export class IsolatedBridge {
         const request = parseEventDetail<{ callId: number }>(event)
 
         if (request && Number.isSafeInteger(request.callId)) {
-            this.activeResourceCalls.delete(request.callId)
+            const pending = this.activeResourceCalls.get(request.callId)
+            if (pending) pending.cancelled = true
             this.diagnostics.record({
                 operation: 'resources.hook.cancel',
                 stage: 'callback',
@@ -523,13 +526,13 @@ export class IsolatedBridge {
         const hooks = this.resourceHooks.get(request.hookId),
             callback = hooks?.[request.phase]
 
-        if (!callback || this.activeResourceCalls.size >= 64) {
+        if (!callback || this.activeResourceCalls.has(request.callId) || this.activeResourceCalls.size >= 64) {
             this.dispatch('resource-result', { callId: request.callId, ok: false })
 
             return
         }
 
-        const token = {}
+        const token = { cancelled: false }
 
         this.activeResourceCalls.set(request.callId, token)
 
@@ -542,7 +545,7 @@ export class IsolatedBridge {
             )
 
             if (
-                !this.disposed &&
+                !this.disposed && !token.cancelled &&
                 this.resourceHooks.get(request.hookId) === hooks &&
                 this.activeResourceCalls.get(request.callId) === token
             ) {
@@ -560,14 +563,16 @@ export class IsolatedBridge {
                 })
             }
         } catch (error) {
-            this.dispatch('resource-result', {
-                callId: request.callId,
-                ok: false,
-                error: describeDiagnosticError(error, {
-                    operation: `resources.hook.${request.hookId}.${request.phase}`,
-                    stage: 'callback',
-                }),
-            })
+            if (!this.disposed && !token.cancelled && this.activeResourceCalls.get(request.callId) === token) {
+                this.dispatch('resource-result', {
+                    callId: request.callId,
+                    ok: false,
+                    error: describeDiagnosticError(error, {
+                        operation: `resources.hook.${request.hookId}.${request.phase}`,
+                        stage: 'callback',
+                    }),
+                })
+            }
         } finally {
             if (this.activeResourceCalls.get(request.callId) === token) {
                 this.activeResourceCalls.delete(request.callId)
@@ -623,6 +628,8 @@ export class IsolatedBridge {
             )
         }
 
+        if (this.pendingCalls.size >= 128) return Promise.reject(new RangeError('Too many pending addon API calls'))
+
         const requestId = (this.nextRequestId += 1)
         const span = this.diagnostics.begin(`${target ?? 'client'}.${method}`, 'transport', args, undefined, requestId)
 
@@ -667,8 +674,6 @@ export class IsolatedBridge {
             return () => {}
         }
 
-        const shouldSubscribe = listeners.size === 0
-
         const span = this.diagnostics.begin(`subscriptions.${event}`, 'sdk')
         let wrappers = this.observedListeners.get(listeners)
 
@@ -688,31 +693,29 @@ export class IsolatedBridge {
                 ))) as (value: T) => void
 
         wrappers.set(listener, observed)
-        listeners.add(observed)
-        span.finish('completed')
-
-        if (shouldSubscribe) {
-            this.dispatch('subscription', { event, active: true })
+        let unsubscribe: () => boolean
+        try {
+            unsubscribe = this.subscriptionTracker.subscribe(
+                listeners,
+                observed,
+                this.lifetime.signal,
+                () => this.dispatch('subscription', { event, active: true }),
+                () => this.dispatch('subscription', { event, active: false }),
+            )
+            span.finish('completed')
+        } catch (error) {
+            span.finish('failed', undefined, error)
+            throw error
         }
 
-        let active = true
-
         return () => {
-            if (!active) {
-                return
-            }
-
-            active = false
-            listeners.delete(observed)
-            this.diagnostics.record({
-                operation: `subscriptions.${event}.unsubscribe`,
-                stage: 'lifecycle',
-                status: 'completed',
-                parentId: span.operationId,
-            })
-
-            if (listeners.size === 0) {
-                this.dispatch('subscription', { event, active: false })
+            if (unsubscribe()) {
+                this.diagnostics.record({
+                    operation: `subscriptions.${event}.unsubscribe`,
+                    stage: 'lifecycle',
+                    status: 'completed',
+                    parentId: span.operationId,
+                })
             }
         }
     }
@@ -833,6 +836,9 @@ export class IsolatedBridge {
     }
 
     private readonly handleWindowError = (event: ErrorEvent) => {
+        // Chromium reports page-wide ResizeObserver notifications in isolated worlds too.
+        if (event.error == null && (event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+            event.message === 'ResizeObserver loop limit exceeded')) return
         this.reportError('addon-execution-failed', event.error ?? new Error(event.message))
     }
 

@@ -339,7 +339,7 @@ export class IsolatedAddonRuntime {
 
         const message = parseEventDetail<{ event?: unknown; active?: unknown }>(event)
 
-        if (typeof message?.event !== 'string' || !(message.event in ISOLATED_SUBSCRIPTIONS)) {
+        if (typeof message?.event !== 'string' || !Object.hasOwn(ISOLATED_SUBSCRIPTIONS, message.event)) {
             return
         }
 
@@ -347,33 +347,47 @@ export class IsolatedAddonRuntime {
         const subscription = ISOLATED_SUBSCRIPTIONS[eventName]
         const api = getPulseSyncApi()
 
-        this.subscriptionCleanups.get(eventName)?.()
-        this.subscriptionCleanups.delete(eventName)
-
+        const existing = this.subscriptionCleanups.get(eventName)
         if (message.active !== true) {
+            this.subscriptionCleanups.delete(eventName)
+            if (existing) this.runCleanup(`${eventName} subscription`, existing)
             return
         }
+        // Repeated active messages cannot replace an already live native listener.
+        if (existing) return
 
         const subscribe = api?.[subscription.methodName]
+        if (typeof subscribe !== 'function') return
 
-        if (typeof subscribe !== 'function') {
-            return
-        }
-
-        const cleanup = Reflect.apply(subscribe, api, [
-            (value: unknown) =>
-                this.dispatch('event', {
-                    type: subscription.eventType,
-                    value:
-                        eventName === 'native-lyrics'
+        let active = true
+        try {
+            const cleanup = Reflect.apply(subscribe, api, [
+                (value: unknown) => {
+                    if (!active || this.destroyed) return
+                    this.dispatch('event', {
+                        type: subscription.eventType,
+                        value: eventName === 'native-lyrics'
                             ? copyResourceData(value, 4 * 1024 * 1024)
                             : toTransportValue(value),
-                }),
-            ...(eventName === 'downloads' ? [this.addon.id] : []),
-        ])
+                    })
+                },
+                ...(eventName === 'downloads' ? [this.addon.id] : []),
+            ])
 
-        if (typeof cleanup === 'function') {
-            this.subscriptionCleanups.set(eventName, cleanup as () => void)
+            if (typeof cleanup === 'function') {
+                const dispose = () => {
+                    if (!active) return
+                    active = false
+                    cleanup()
+                }
+                if (this.destroyed) this.runCleanup(`${eventName} subscription`, dispose)
+                else this.subscriptionCleanups.set(eventName, dispose)
+            } else {
+                active = false
+            }
+        } catch (error) {
+            active = false
+            console.warn('[PulseSync WebHost] Failed to subscribe addon event', eventName, error)
         }
     }
 

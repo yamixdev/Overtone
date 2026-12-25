@@ -17,6 +17,7 @@ class ScrobblerManager {
         this.scrobblers = [];
         this.currentTrackId = null;
         this.currentTrackPlaying = false;
+        this.lastProcessedLiked = undefined;
         this.debounceTimeout = null;
         // Track last processed progress (in seconds) for allowing re-scrobble on restart
         this.lastProcessedProgress = null;
@@ -73,6 +74,11 @@ class ScrobblerManager {
         const samePlayingState = this.currentTrackPlaying === playingState.isPlaying;
 
         if (sameTrack && samePlayingState) {
+            const isLiked = playingState.actionsStore?.isLiked;
+            if (typeof isLiked === 'boolean' && isLiked !== this.lastProcessedLiked) {
+                this.processPlayingState(playingState);
+                return;
+            }
             const restarted = progress !== null && this.lastProcessedProgress !== null && progress < this.lastProcessedProgress;
             const restartedFromZero = progress === 0 && this.lastProcessedProgress && this.lastProcessedProgress > 0;
 
@@ -97,8 +103,10 @@ class ScrobblerManager {
     processPlayingState(playingState) {
         if (!playingState) return;
 
+        if (this.currentTrackId !== playingState.track.id) this.lastProcessedLiked = undefined;
         this.currentTrackId = playingState.track.id;
         this.currentTrackPlaying = playingState.isPlaying;
+        if (typeof playingState.actionsStore?.isLiked === 'boolean') this.lastProcessedLiked = playingState.actionsStore.isLiked;
         // store last processed progress/time for duplicate handling
         this.lastProcessedProgress = typeof playingState.progress === 'number' ? playingState.progress : null;
         this.lastProcessedTime = Date.now();

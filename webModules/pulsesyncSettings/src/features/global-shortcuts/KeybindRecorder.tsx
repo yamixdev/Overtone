@@ -172,8 +172,8 @@ export function KeybindRecorder({ disabled = false, onChange, onRecordingChange,
                 key,
             ].join('+');
 
-            onChange(accelerator);
             stopRecording();
+            onChange(accelerator);
         };
         const onOutsideClick = (event: MouseEvent) => {
             if (!rootRef.current?.contains(event.target as Node)) {

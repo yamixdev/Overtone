@@ -209,7 +209,7 @@ export function normalizeActionValue(action: string, value: string) {
         return value;
     }
 
-    const normalized = value.replace(',', '.').replace(/[^0-9.]/g, '');
+    const normalized = value.trim().replace(',', '.');
 
     if (!normalized) {
         return '';
@@ -218,7 +218,7 @@ export function normalizeActionValue(action: string, value: string) {
     const number = Number(normalized);
 
     if (!Number.isFinite(number)) {
-        return normalized;
+        return '';
     }
 
     return ACTIONS_WITH_VALUE.slice(0, 3).includes(action)
@@ -248,7 +248,9 @@ export function serializeConfig(enabled: boolean, items: ShortcutDraft[]): Globa
         });
 
         if (accelerator && commands.length) {
-            config[commands.join(' ')] = accelerator;
+            const key = commands.join(' ');
+            if (Object.hasOwn(config, key)) throw new Error('Одинаковые действия нельзя сохранить как два отдельных хоткея.');
+            config[key] = accelerator;
         }
     }
 

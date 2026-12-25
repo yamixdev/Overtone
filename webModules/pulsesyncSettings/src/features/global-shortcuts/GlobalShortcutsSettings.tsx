@@ -31,6 +31,7 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
     const [isLoading, setIsLoading] = useState(true);
     const [items, setItems] = useState<ShortcutDraft[]>([]);
     const recordingIdsRef = useRef(new Set<string>());
+    const persistRevisionRef = useRef(0);
     const actionOptions = useMemo(() => buildActionOptions(items), [items]);
 
     useEffect(() => {
@@ -82,12 +83,15 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
                 return;
             }
 
+            const revision = ++persistRevisionRef.current;
             setError(undefined);
 
             try {
                 await api.setModSetting(GLOBAL_SHORTCUTS_KEY, serializeConfig(nextEnabled, nextItems));
             } catch (reason) {
-                setError(reason instanceof Error ? reason.message : 'Не удалось сохранить хоткеи');
+                if (revision === persistRevisionRef.current) {
+                    setError(reason instanceof Error ? reason.message : 'Не удалось сохранить хоткеи');
+                }
             }
         },
         [api],

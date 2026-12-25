@@ -45,6 +45,7 @@ const deviceInfo_js_1 = require('./lib/deviceInfo.js');
 const pulsesyncDevConfig_js_1 = require('./lib/pulsesyncDevConfig.js');
 
 const isAccelerator = require('electron-is-accelerator');
+const { createShortcutRegistry } = require('./lib/globalShortcuts/registration.js');
 const modUpdater_js_1 = require('./lib/modUpdater.js');
 const { getUpdateChannel } = require('./lib/updateChannel.js');
 
@@ -186,53 +187,17 @@ const CUSTOM_SHADER_SOURCE_KEY = 'modSettings.vibeAnimationEnhancement.customSha
 const VIBE_ANIMATION_VARIANT_KEY = 'modSettings.vibeAnimationEnhancement.animationVariant';
 const VIBE_PREVIOUS_ANIMATION_VARIANT_KEY = 'modSettings.vibeAnimationEnhancement.previousAnimationVariant';
 
-const updateGlobalShortcuts = () => {
-    eventsLogger.info('(GlobalShortcuts) Update triggered.');
-    electron_1.globalShortcut.unregisterAll();
+const globalShortcutRegistry = createShortcutRegistry({
+    globalShortcut: electron_1.globalShortcut,
+    isAccelerator,
+    sendAction: (action, value) => sendPlayerAction(mainWindow, action, value),
+    logger: eventsLogger,
+});
 
-    const modSettings = store_js_1.getModSettings();
-
-    eventsLogger.info('(GlobalShortcuts) modSettings.globalShortcuts:', modSettings?.globalShortcuts);
-
-    if (isGlobalShortcutsRecordingActive) {
-        eventsLogger.info('(GlobalShortcuts) Registration skipped while keybind recording is active.');
-        return;
-    }
-
-    if (modSettings?.globalShortcuts?.enable) {
-        const shortcuts = Object.entries(modSettings.globalShortcuts);
-        shortcuts.forEach((shortcut) => {
-            if (shortcut[0] === 'enable') return;
-
-            if (shortcut[1] && isAccelerator(shortcut[1])) {
-                electron_1.globalShortcut.register(shortcut[1], () => {
-                    const commands = shortcut[0].split(' ');
-                    commands.forEach((command) => {
-                        const [actionName, value] = command.split('|');
-                        const action = playerActions_js_1.PlayerActions[actionName];
-                        const isVolumePercentAction = [
-                            playerActions_js_1.PlayerActions.SET_VOLUME,
-                            playerActions_js_1.PlayerActions.INCREASE_VOLUME,
-                            playerActions_js_1.PlayerActions.DECREASE_VOLUME,
-                        ].includes(action);
-
-                        if (isVolumePercentAction && !Number.isFinite(Number(value))) {
-                            eventsLogger.warn(`(GlobalShortcuts) ${command} is skipped. Invalid volume value: ${value}`);
-                            return;
-                        }
-
-                        const normalizedValue = isVolumePercentAction ? Math.min(Math.max(Number(value), 0), 100) / 100 : value;
-                        sendPlayerAction(mainWindow, action, normalizedValue);
-                    });
-                });
-            } else {
-                eventsLogger.warn(`(GlobalShortcuts) ${shortcut[0]} is not registered. Invalid accelerator: ${shortcut[1]}`);
-            }
-        });
-        eventsLogger.info('(GlobalShortcuts) Registered.');
-    } else {
-        eventsLogger.info('(GlobalShortcuts) Unregistered all.');
-    }
+const updateGlobalShortcuts = (settings = store_js_1.getModSettings()?.globalShortcuts, { strict = false } = {}) => {
+    const result = globalShortcutRegistry.apply(settings, { recording: isGlobalShortcutsRecordingActive, strict });
+    if (!result.error && !isGlobalShortcutsRecordingActive) eventsLogger.info('(GlobalShortcuts) Registration updated.');
+    return result;
 };
 
 const restartApplication = () => {
@@ -649,6 +614,7 @@ const handleApplicationEvents = (window) => {
         activeTrackDownloadControllers.clear();
         trackDownloader.abortActiveDownloads(new Error('Application is closing'));
         ugcLoudness.dispose();
+        globalShortcutRegistry.disable();
         electron_1.globalShortcut.unregisterAll();
     });
 
@@ -1183,12 +1149,23 @@ const handleApplicationEvents = (window) => {
             const fallback = previous === 'vibe' || previous === 'ncs' || previous === null ? previous : 'auto';
             setNativeStoreValue(VIBE_ANIMATION_VARIANT_KEY, fallback);
         }
+        const shortcutSettingsKey = 'modSettings.globalShortcuts';
+        if (typeof key === 'string' && (key === shortcutSettingsKey || key.startsWith(shortcutSettingsKey + '.'))) {
+            const previous = store_js_1.getModSettings()?.globalShortcuts;
+            const proposed = key === shortcutSettingsKey ? value : { ...previous, [key.slice(shortcutSettingsKey.length + 1)]: value };
+            const { error } = updateGlobalShortcuts(proposed, { strict: true });
+            if (error) throw new Error(error);
+            try {
+                store_js_1.set(key, value);
+            } catch (error) {
+                updateGlobalShortcuts(previous);
+                throw error;
+            }
+            return value;
+        }
         store_js_1.set(key, value);
         if (key === windowZoom.FIT_INTERFACE_TO_WINDOW_KEY) windowZoom.applyWindowZoom(window);
         if (key === 'modSettings.r128Normalization' && value !== true) ugcLoudness.cancelPending();
-        if ('string' == typeof key && ('modSettings.globalShortcuts' === key || key.startsWith('modSettings.globalShortcuts.'))) {
-            updateGlobalShortcuts();
-        }
         if (key === 'modSettings.playerBarEnhancement.enableYandexStationCast') {
             if (value) {
                 yandexStationRuntime.start();
@@ -1227,7 +1204,11 @@ const handleApplicationEvents = (window) => {
     ipcRegistry.on(events_js_1.Events.NATIVE_STORE_SET, (event, key, value) => {
         if (key === CUSTOM_SHADER_SOURCE_KEY) return;
         eventsLogger.info(`Event received`, events_js_1.Events.NATIVE_STORE_SET, key, value);
-        setNativeStoreValue(key, value);
+        try {
+            setNativeStoreValue(key, value);
+        } catch (error) {
+            eventsLogger.warn('Native setting was rejected', error.message);
+        }
     });
     ipcRegistry.on(events_js_1.Events.NATIVE_AUDIO_OUTPUT_CONFIGURE_YASP_SOURCE, (event, payload) => {
         nativeAudioOutput.configureYaspSource(payload);

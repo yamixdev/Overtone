@@ -19,7 +19,6 @@
                 u = a(39608),
                 h = a.n(u);
             let c = () => (0, t.jsxs)('div', { className: h().root, children: [(0, t.jsx)(f.Y, { className: h().header }), (0, t.jsx)(n.c, { isActive: !0 })] }),
-                d = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
                 o = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
                 _ = /^[a-z]{2}\.$/i,
                 m = () => {
@@ -31,7 +30,9 @@
                                 if (39 === e.length) {
                                     let s = e.substring(0, 3),
                                         a = e.substring(3);
-                                    return _.test(s) && d.test(a);
+                                    // for PulseSync: BEGIN accept prefixed playlist UUID versions supported by upstream 5.133.2
+                                    return _.test(s) && o.test(a);
+                                    // for PulseSync: END accept prefixed playlist UUID versions supported by upstream 5.133.2
                                 }
                                 return o.test(e);
                             })(e)) ||

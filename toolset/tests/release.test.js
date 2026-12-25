@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { resolveTestShell } = require('./test-shell.js');
 
 const asar = require('@electron/asar');
 const sevenZip = require('7zip-min');
@@ -330,7 +331,7 @@ test('release workflow runs the regression suite before building and publishing'
     const yaml = require('js-yaml');
     const workflow = yaml.load(fs.readFileSync(path.join(__dirname, '../../.github/workflows/release.yml'), 'utf8'));
     const steps = workflow.jobs.release.steps;
-    const check = steps.findIndex((step) => step.run === 'yarn test:release');
+    const check = steps.findIndex((step) => step.run === 'yarn test');
     const build = steps.findIndex((step) => step.run === 'yarn buildModProd');
     const publish = steps.findIndex((step) => step.run === 'yarn release');
     assert(check >= 0 && check < build && build < publish);
@@ -446,7 +447,7 @@ ${commands[0]}`;
     ]) {
         fs.writeFileSync(outputPath, '');
         fs.writeFileSync(callsPath, '');
-        execFileSync(process.platform === 'win32' ? 'bash' : 'sh', ['-eu', '-c', script], {
+        execFileSync(resolveTestShell(), ['-eu', '-c', script], {
             cwd: root,
             env: {
                 ...process.env,

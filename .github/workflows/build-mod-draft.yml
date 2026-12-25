@@ -82,12 +82,8 @@ jobs:
                     if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed.' }
                   }
 
-            - name: Run release checks
-              shell: pwsh
-              run: |
-                  $env:Path = (Join-Path $env:ProgramFiles 'Git\bin') + [IO.Path]::PathSeparator + $env:Path
-                  yarn test:release
-                  if ($LASTEXITCODE -ne 0) { throw 'Release checks failed.' }
+            - name: Run regression tests
+              run: yarn test
 
             - name: Build Windows release files
               id: build

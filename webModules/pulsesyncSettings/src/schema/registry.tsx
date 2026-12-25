@@ -10,7 +10,7 @@ import { appSectionsSchema, downloaderSchema, playlistSchema } from './sections/
 import { crossfadeSchema } from './sections/crossfade';
 import { discordRpcSchema, lrclibSchema } from './sections/integrations';
 import { miniplayerSchema, modAppearanceSchema, playerBarSchema, windowSchema } from './sections/interface';
-import { systemSchema, ynisonSchema } from './sections/system';
+import { overtoneLinkSchema, systemSchema, ynisonSchema } from './sections/system';
 import { vibeAppearanceSchema, vibeBehaviorSchema, vibePerformanceSchema } from './sections/vibe';
 import type { SettingsSectionSchema } from './types';
 
@@ -94,6 +94,7 @@ export const SETTINGS_GROUPS = [
             )),
             schemaSection('crossfade', 'Кроссфейд', crossfadeSchema),
             schemaSection('ynison', 'Ynison Remote', ynisonSchema),
+            schemaSection('overtone-link', 'Overtone Link', overtoneLinkSchema),
             customSection('updates', 'Обновления', (props) => <UpdatesSettings {...props} />),
         ],
     },

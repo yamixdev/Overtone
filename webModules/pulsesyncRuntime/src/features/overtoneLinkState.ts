@@ -22,6 +22,7 @@ export type LinkNativeSource = {
     subscribe(listener: (event: LinkNativeEvent) => void): () => void;
     canTakeOver(): boolean;
     requestLocal(): boolean;
+    forgetInitial?(): void;
     readLocalState(): { trackId: string; albumId?: string; paused: boolean; ready: boolean } | null;
 };
 type Version = { writer: string; timestamp: number };
@@ -105,7 +106,7 @@ export function linkPosition(track: LinkTrack, now = Date.now()) {
 
 export function createOvertoneLinkController(time: Clock = clock) {
     let source: LinkNativeSource | null = null, unsubscribe: (() => void) | null = null;
-    let enabled = false, online = false, ready = false, activeId: string | null = null;
+    let preferenceKnown = false, enabled = false, online = false, ready = false, activeId: string | null = null;
     let devices: LinkDevice[] = [], track: LinkTrack | null = null;
     let queueVersion: Version | null = null, statusVersion: Version | null = null;
     let trackReceivedAt = -Infinity, sequence = 0, blockedThrough = -1, generation = 0;
@@ -233,18 +234,23 @@ export function createOvertoneLinkController(time: Clock = clock) {
 
     return {
         attach(native: LinkNativeSource) {
+            source?.forgetInitial?.();
             unbind();
             source = native;
+            if (preferenceKnown && !enabled) native.forgetInitial?.();
             bind();
             emit();
             return () => {
                 if (source !== native) return;
+                native.forgetInitial?.();
                 unbind();
                 source = null;
                 emit();
             };
         },
         setEnabled(value: boolean) {
+            preferenceKnown = true;
+            if (!value) source?.forgetInitial?.();
             if (enabled === value) return;
             enabled = value;
             unbind();
@@ -282,5 +288,28 @@ export function createOvertoneLinkController(time: Clock = clock) {
             emit();
             return sent && (transfer as LinkTransfer) !== 'failed';
         },
+    };
+}
+type LinkSettings = {
+    get(key: string): Promise<unknown>;
+    onChange(listener: (key: string, value: unknown) => void): () => void;
+};
+
+export function bindOvertoneLinkSetting(settings: LinkSettings, setEnabled: (enabled: boolean) => void) {
+    let alive = true, revision = 0;
+    const unsubscribe = settings.onChange((key, value) => {
+        if (!alive || key !== OVERTONE_LINK_SETTING) return;
+        revision++;
+        setEnabled(value === true);
+    });
+    const requestedRevision = revision;
+    void settings.get(OVERTONE_LINK_SETTING).then(value => {
+        if (alive && revision === requestedRevision) setEnabled(value === true);
+    }).catch(() => {
+        if (alive && revision === requestedRevision) setEnabled(false);
+    });
+    return () => {
+        alive = false;
+        unsubscribe();
     };
 }

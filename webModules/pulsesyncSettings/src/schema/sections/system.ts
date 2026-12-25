@@ -109,3 +109,39 @@ export const ynisonSchema = defineSettingsSection({
         },
     ],
 });
+
+
+const linkText = (ru: string, en: string) => () =>
+    document.documentElement.lang.toLowerCase().startsWith('en') ? en : ru;
+
+export const overtoneLinkSchema = defineSettingsSection({
+    title: 'Overtone Link',
+    items: [
+        {
+            type: 'toggle',
+            key: 'modSettings.overtoneLink.enabled',
+            defaultValue: false,
+            title: 'Overtone Link',
+            description: linkText(
+                'Показывает устройства и текущее воспроизведение. Перенос на этот ПК выполняется только по вашему нажатию.',
+                'Shows your devices and current playback. Handoff to this computer happens only when you choose it.',
+            ),
+        },
+        {
+            type: 'note',
+            id: 'overtone-link-native',
+            text: linkText(
+                'Протокол: Ynison V1. Для переноса нужны доступный эксперимент Ynison, удалённое управление и выключенный автоматический перехват. Другие устройства пока доступны только для наблюдения.',
+                'Protocol: Ynison V1. Handoff requires the available Ynison experiment, remote control enabled, and automatic interception disabled. Other devices are view-only for now.',
+            ),
+        },
+        {
+            type: 'note',
+            id: 'overtone-link-v2',
+            text: linkText(
+                'Экспериментальный Ynison V2 пока недоступен: его механизм восстановления очереди и громкости несовместим с текущим сохранением состояния Overtone. Используется V1.',
+                'Experimental Ynison V2 is not available yet: its queue and volume restore mechanism is incompatible with Overtone’s current state persistence. V1 is used instead.',
+            ),
+        },
+    ],
+});

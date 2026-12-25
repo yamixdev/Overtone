@@ -978,7 +978,7 @@
                             if (!t || t.is_offline !== i.is_offline) return { isAnyoneConnectionChanged: !0, changedConnectionStatusDevice: i };
                         }
                         let removed = e.find((device) => !t.some((next) => next.info.device_id === device.info.device_id));
-                        return { isAnyoneConnectionChanged: Boolean(removed), changedConnectionStatusDevice: removed };
+                        return { isAnyoneConnectionChanged: Boolean(removed), changedConnectionStatusDevice: removed && { ...removed, is_offline: true } };
                     })(this.state.devices, t.devices);
                     (c && (this.diff.changedConnectionStatusDevice = c), ((r && s) || a) && (this.diff.devices = t.devices));
                 }
@@ -1285,6 +1285,34 @@
                 return { player_state: t, device: e, is_currently_active: !!i.isActive, sync_state_from_eov_optional: null };
             };
             var g = i(37761);
+            // for PulseSync: BEGIN minimal initial Link observation
+            function projectLinkInitialObservation(raw) {
+                const state = raw.player_state, queue = state.player_queue, status = state.status;
+                const current = queue.playable_list?.[queue.current_playable_index];
+                const string = (value, limit = 256) => typeof value === 'string' ? value.slice(0, limit) : '';
+                const numeric = (value) => typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && value.length < 24 && Number.isFinite(Number(value)) ? Number(value) : undefined;
+                const stamp = (value) => ({ device_id: string(value?.device_id), timestamp_ms: numeric(value?.timestamp_ms) });
+                return {
+                    active_device_id_optional: string(raw.active_device_id_optional),
+                    devices: raw.devices.slice(0, 100).map((device) => ({
+                        info: { device_id: string(device?.info?.device_id), title: string(device?.info?.title), type: string(device?.info?.type, 32) },
+                        is_offline: device?.is_offline === true, capabilities: { can_be_player: device?.capabilities?.can_be_player === true },
+                    })),
+                    player_state: {
+                        player_queue: {
+                            current_playable_index: current ? 0 : -1,
+                            playable_list: current ? [{
+                                playable_id: string(current.playable_id), playable_type: string(current.playable_type, 32),
+                                album_id_optional: string(current.album_id_optional), title: string(current.title),
+                                artist_name: string(current.artist_name ?? current.artist_title), cover_url_optional: string(current.cover_url_optional, 1024),
+                            }] : [],
+                            entity_type: string(queue.entity_type, 48), version: stamp(queue.version),
+                        },
+                        status: { paused: typeof status.paused === 'boolean' ? status.paused : undefined, progress_ms: numeric(status.progress_ms), duration_ms: numeric(status.duration_ms), playback_speed: numeric(status.playback_speed), version: stamp(status.version) },
+                    },
+                };
+            }
+            // for PulseSync: END minimal initial Link observation
             function createLocalYnisonState(client, initialUserId) {
                 let accountId = null;
                 let serverStateReceived = false;
@@ -1410,6 +1438,14 @@
                 };
             }
             class O {
+                takeLinkInitialObservation() {
+                    const initial = this.linkInitialObservation;
+                    this.linkInitialObservation = null;
+                    return initial && Date.now() - initial.receivedAt <= 30000 && this.isUpdateFullStateCompleted ? initial.raw : null;
+                }
+                forgetLinkInitialObservation() {
+                    this.linkInitialObservation = null;
+                }
                 get isActive() {
                     let e = this.stateController.currentState.active_device_id_optional;
                     return !!(e && e === this.deviceConfig.info.device_id);
@@ -1446,7 +1482,10 @@
                     }
                     // for PulseSync: END forward state changes from other Ynison devices to the desktop bridge
                     let t = this.getMessageContext(e);
-                    if ((this.updateFullStateCompletion(t), !this.shouldIgnoreMessage(t))) {
+                    this.updateFullStateCompletion(t);
+                    if (this.linkInitialObservation === undefined && this.isUpdateFullStateCompleted)
+                        this.linkInitialObservation = { raw: projectLinkInitialObservation(raw), receivedAt: Date.now() };
+                    if (!this.shouldIgnoreMessage(t)) {
                         let i = this.processMessageState(e, t);
                         if (this.localState?.awaitingServerState && t.isCurrentUpdateFullStateMessage) i.skipVersionCompare = true;
                         this.stateController.updateState(Object.assign(Object.assign({}, i), { isStateForRestore: t.isCurrentUpdateFullStateMessage }));
@@ -1591,6 +1630,7 @@
                 }
                 onDisconnected() {
                     ((this.isUpdateFullStateCompleted = !1), (this.updateFullStateMessageRid = null));
+                    this.forgetLinkInitialObservation();
                 }
                 interceptActivity() {
                     let e = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : u.sO.INTERCEPT_EAGER;
@@ -1685,6 +1725,7 @@
                             this.logger.error('[Ynison] Hub error: '.concat(e.error.message), Object.assign({}, e));
                         }));
                     this.localState = createLocalYnisonState(this, e.multiAuthUserId);
+                    this.linkInitialObservation = window.OVERTONE_LINK_INITIAL_ENABLED === true ? undefined : null;
                 }
             }
             class R {

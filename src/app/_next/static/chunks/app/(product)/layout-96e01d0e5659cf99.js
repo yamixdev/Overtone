@@ -5626,12 +5626,13 @@
                 const canTakeOver = () => {
                     const status = localStatus();
                     return canUse() && connected() && client.isUpdateFullStateCompleted &&
-                        !client.isSpectator && !client.isActive && !!status &&
+                        !client.isSpectator && !!status &&
                         !['playing', 'loadingMediaSource', 'buffering'].includes(status);
                 };
                 return {
                     localDeviceId,
                     canTakeOver,
+                    forgetInitial: () => client.forgetLinkInitialObservation?.(),
                     subscribe(listener) {
                         const cleanups = [
                             client.connector.on('RECEIVE_MESSAGE', (message) => listener({
@@ -5646,10 +5647,12 @@
                             }),
                         ];
                         listener({ type: 'connection', online: connected() });
+                        const initial = client.takeLinkInitialObservation?.();
+                        if (initial && connected()) listener({ type: 'state', raw: initial, ready: true });
                         return () => cleanups.forEach((cleanup) => cleanup());
                     },
                     requestLocal() {
-                        if (!canTakeOver()) return false;
+                        if (!canTakeOver() || client.isActive) return false;
                         // The normal V1 command chooses only this player's real identity. No optimistic owner change or playback call.
                         client.connector.updateActiveDevice({ device_id_optional: localDeviceId }, undefined, true);
                         return true;
@@ -16423,7 +16426,7 @@
                          detach?.();
                          detach = window.__OVERTONE_LINK_REGISTER_NATIVE__(
                              createOvertoneLinkNativeSource(s,
-                                 () => !n && o && h.isAuthorized && !f.isFreeUser && linkSonataState.shouldApplyYnisonState &&
+                                 () => !n && o && h.isAuthorized && !f.isFreeUser && linkSonataState?.shouldApplyYnisonState &&
                                      !window.YNISON_INTERCEPT_PLAYBACK && typeof s.stateController.getLocalPlaybackSnapshot === 'function',
                                  () => window.sonataState),
                          );

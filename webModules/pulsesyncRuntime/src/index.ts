@@ -15,6 +15,7 @@ import { installFindCssRuleHelper } from './dom/findCssRule';
 import { registerDesktopListeners } from './events/desktopListeners';
 import { installTrackQualityApi } from './features/trackQuality';
 import { installNcsCatalog } from './features/ncsCatalog';
+import { installOvertoneLink } from './features/overtoneLink';
 import { installYandexStationPlayerProxy } from './features/yandexStation';
 
 const runtimeServices: RuntimeServices = {
@@ -40,6 +41,7 @@ export function bootstrapPulseSyncRuntime() {
     installYaspNativeAudioHooks();
     ensureApi();
     installNcsCatalog();
+    installOvertoneLink();
     registerDesktopListeners(ensureApi);
     window.__pulsesyncBridgeInitialized = true;
     document.dispatchEvent(new Event('pulsesync:runtime-ready'));

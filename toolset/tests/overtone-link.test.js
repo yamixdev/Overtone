@@ -164,6 +164,7 @@ test('native V1 device diff notices device removal even without volume, status o
     method.call(native,{newState:{devices:[a]}});
     assert.equal(native.diff.devices.length,1);
     assert.equal(native.diff.devices[0].info.device_id,'browser');
+    assert.equal(native.diff.changedConnectionStatusDevice.is_offline,true);
 });
 function nativeAdapter() {
     const source=fs.readFileSync(path.resolve(__dirname,'../../src/app/_next/static/chunks/app/(product)/layout-96e01d0e5659cf99.js'),'utf8');
@@ -247,4 +248,36 @@ test('a UI observer exception does not break native state updates', () => {
     const f=activeFixture(); f.controller.subscribe(()=>{throw Error('fixture UI error');});
     assert.doesNotThrow(()=>f.emit(frame({track:'t2',stamp:2000})));
     assert.equal(f.controller.getSnapshot().track.id,'t2');
+});
+test('Link preference is false by default and a delayed initial settings read cannot undo a new user choice', async () => {
+    const { bindOvertoneLinkSetting, OVERTONE_LINK_SETTING }=require('../../webModules/pulsesyncRuntime/src/features/overtoneLinkState.ts');
+    assert.equal(typeof bindOvertoneLinkSetting,'function');
+    let listener,resolve; const values=[];
+    const off=bindOvertoneLinkSetting({get:()=>new Promise(r=>resolve=r),onChange(cb){listener=cb;return()=>{listener=null;};}},value=>values.push(value));
+    assert.deepEqual(values,[]);
+    listener('unrelated',true); listener(OVERTONE_LINK_SETTING,true);resolve(false);await Promise.resolve();
+    assert.deepEqual(values,[true]);off();assert.equal(listener,null);
+    const disabled=[];const cleanup=bindOvertoneLinkSetting({get:async()=>undefined,onChange(){return()=>{};}},value=>disabled.push(value));await Promise.resolve();
+    assert.deepEqual(disabled,[false]);cleanup();
+});
+test('native Link adapter replays an opt-in initial server observation without requesting or playing anything', () => {
+    const listeners=new Map(),initial=frame(); let consumed=0,forgotten=0,commands=0;
+    const client={deviceConfig:{info:{device_id:'local'}},isUpdateFullStateCompleted:true,isSpectator:false,isActive:false,
+        stateController:{},connector:{state:{connectionState:{value:'CONNECTED'}},on(k,cb){listeners.set(k,cb);return()=>listeners.delete(k);},updateActiveDevice(){commands++;}},
+        takeLinkInitialObservation(){consumed++;return initial;},forgetLinkInitialObservation(){forgotten++;}};
+    const source=nativeAdapter()(client,()=>true,()=>({playerState:{status:{value:'paused'}}}));
+    const events=[];const off=source.subscribe(event=>events.push(event));
+    assert.equal(consumed,1);assert.equal(events[0].online,true);assert.equal(events[1].raw,initial);
+    assert.equal(commands,0);off();source.forgetInitial();assert.equal(forgotten,1);
+});
+test('native initial snapshot projection keeps only the active track, device labels and state fields', () => {
+    const source=fs.readFileSync(path.resolve(__dirname,'../../src/app/_next/static/chunks/9622-e86dda9a709cf1fe.js'),'utf8');
+    const begin='// for PulseSync: BEGIN minimal initial Link observation';const end='// for PulseSync: END minimal initial Link observation';
+    assert(source.includes(begin));const project=vm.runInNewContext(source.slice(source.indexOf(begin)+begin.length,source.indexOf(end))+'\nprojectLinkInitialObservation',{});
+    const raw=frame();raw.privateFixture='never copy';raw.player_state.player_queue.playable_list.push({playable_id:'other',title:'OTHER'});
+    raw.devices[0].privateFixture='never copy';raw.player_state.status.privateFixture='never copy';
+    const result=project(raw);assert.equal(result.active_device_id_optional,'browser');
+    assert.equal(result.player_state.player_queue.playable_list.length,1);
+    assert.equal(result.player_state.player_queue.playable_list[0].playable_id,'t1');
+    assert.doesNotMatch(JSON.stringify(result),/privateFixture|never copy|OTHER/);
 });

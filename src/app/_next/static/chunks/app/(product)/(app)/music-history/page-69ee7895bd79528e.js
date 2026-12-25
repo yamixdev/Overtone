@@ -6159,15 +6159,29 @@
                             { user: i, paywall: r, slam: n } = (0, c.g)(),
                             { waveResource: s } = (0, T.f)(),
                             { notify: o } = (0, A.l)(),
-                            { formatMessage: l } = (0, m.A)(),
+                            { formatMessage: l, locale: pulseSyncShareLocale } = (0, m.A)(),
                             d = (0, y.U)(),
                             E = (0, b.N)().get(x.V4),
                             N = (0, f._)(E.webHost),
                             S = (0, u.useRef)(!1),
                             L = (0, p.D)(),
-                            R = (0, h.c)((e) => {
+                            // for PulseSync: BEGIN distinguish unsupported shared wave seeds from other failures
+                            pulseSyncUnsupportedWaveShare = async (error) => {
+                                try {
+                                    if (error?.response?.status !== 400) return;
+                                    const body = await error.response.clone().json();
+                                    if (body?.error !== 'INVALID_PARAMETER' || body?.message !== 'Invalid or unsupported wave seed') return;
+                                    return pulseSyncShareLocale?.startsWith('ru')
+                                        ? 'Не удалось поделиться Моей волной: Яндекс Музыка не поддерживает публикацию с выбранными параметрами.'
+                                        : 'Could not share My Vibe: Yandex Music does not support sharing the selected settings.';
+                                } catch {
+                                    return;
+                                }
+                            },
+                            // for PulseSync: END distinguish unsupported shared wave seeds from other failures
+                            R = (0, h.c)((e, detail) => {
                                 (e && d.error(new g.t('Failed to share a vibe', { cause: e })),
-                                    o((0, a.jsx)(I.h, { error: l({ id: 'error-messages.error-during-action' }) }), { containerId: C.u.ERROR }));
+                                    o((0, a.jsx)(I.h, { error: detail ?? l({ id: 'error-messages.error-during-action' }) }), { containerId: C.u.ERROR }));
                             }),
                             { startClipboardWrite: w } = (0, k.$)({
                                 format: (e) => (0, _.no)('/myvibe/:shareId', { params: { shareId: e }, options: { host: 'https://'.concat(N) } }).href,
@@ -6178,7 +6192,7 @@
                             });
                         return {
                             shareVibe: (0, h.c)(async () => {
-                                let e;
+                                let e, shareRequest = false;
                                 if (!S.current) {
                                     if (!i.isAuthorized)
                                         return void o((0, a.jsx)(I.h, { error: l({ id: 'authorization-messages.need-to-authorizate' }) }), { containerId: C.u.ERROR });
@@ -6187,10 +6201,13 @@
                                     ((S.current = !0), L({ actionType: v.ActionType.Share, userInteractionType: v.UserInteractionType.Tap }));
                                     try {
                                         e = w();
+                                        shareRequest = true;
                                         let { shareId: i } = await s.createShare({ seeds: [...t.seeds] });
+                                        shareRequest = false;
                                         await e.copy(i);
                                     } catch (t) {
-                                        (null == e || e.cancel(), R(t));
+                                        null == e || e.cancel();
+                                        R(t, shareRequest ? await pulseSyncUnsupportedWaveShare(t) : undefined);
                                     } finally {
                                         S.current = !1;
                                     }

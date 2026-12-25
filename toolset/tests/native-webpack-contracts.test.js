@@ -7,7 +7,7 @@ const { JSDOM } = require('jsdom');
 const app = path.resolve(__dirname, '../../src/app');
 const read = file => fs.readFileSync(path.join(app, file), 'utf8');
 
-function nativeWebpack({ exposeDownload = false, exposeBehavior = false, route = "index.html" } = {}) {
+function nativeWebpack({ exposeDownload = false, exposeBehavior = false, route = "index.html", flightModule = null } = {}) {
     const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
         url: 'https://example.invalid/',
         runScripts: 'outside-only',
@@ -24,9 +24,22 @@ function nativeWebpack({ exposeDownload = false, exposeBehavior = false, route =
 
         // Use the real main-page webpack runtime and route script order, including repeated module IDs.
         // Register actual factories but skip only Next's startup callback: no account, network or Electron.
-        const files = [...read(route).matchAll(/<script[^>]+src="([^"]+)"[^>]*>/g)]
+        let files = [...read(route).matchAll(/<script[^>]+src="([^"]+)"[^>]*>/g)]
             .map(match => match[1].slice(1))
             .filter(file => file.startsWith('_next/static/chunks/') && !/webpack-|polyfills-/.test(file));
+        if (flightModule !== null) {
+            // Next can resolve a child RSC module before the large parent layout script arrives.
+            // Keep the webpack/React bootstrap and only this reference's real Flight dependency list.
+            const refs = read(route.replace(/\.html$/, '.txt')).split('\n')
+                .filter(line => /^[0-9a-f]+:I/.test(line))
+                .map(line => JSON.parse(line.slice(line.indexOf(':I') + 2)));
+            const ref = refs.find(entry => entry[0] === flightModule);
+            assert.ok(ref, 'Missing RSC module reference ' + flightModule);
+            files = [...new Set([
+                ...files.filter(file => /(?:2670-|main-app-|e06a6886-)/.test(file)),
+                ...ref[1].filter((_, index) => index % 2 === 1).map(url => '_next/' + url),
+            ])];
+        }
         window.eval(read('_next/static/chunks/webpack-1e11d709bbd36e1c.js'));
         const registry = window.webpackChunk_N_E;
         let require;
@@ -80,10 +93,12 @@ function nativeWebpack({ exposeDownload = false, exposeBehavior = false, route =
                     code = code.replace('rS = (0, p.PA)((e) => {','rS = (0, p.PA)(testWaveBody = (e) => {');
                     code = code.replace('rB = (0, p.PA)((e) => {','rB = (0, p.PA)(testMainBody = (e) => {');
                 }
-                if (file.endsWith('/layout-96e01d0e5659cf99.js')) {
+                if (file.endsWith('/3450-533fbc69a94cadc9.js')) {
                     const marker = 'waveCoverHsl: () => waveCoverHsl,';
                     assert.ok(code.includes(marker));
                     code = code.replace(marker, marker + ' __testSampleCover: () => sampleCover,');
+                }
+                if (file.endsWith('/layout-96e01d0e5659cf99.js')) {
                     const fadeMarker = "99295: (e, t, a) => {\n            'use strict';";
                     assert.ok(code.includes(fadeMarker));
                     code = code.replace(fadeMarker, fadeMarker + ' a.d(t,{__testFadeEffect:()=>t_});');
@@ -94,7 +109,17 @@ function nativeWebpack({ exposeDownload = false, exposeBehavior = false, route =
             for (const payload of window.webpackChunk_N_E) registry.push(payload.slice(0, 2));
             window.webpackChunk_N_E = registry;
         }
-        return { require, window, close: () => dom.window.close() };
+        return { require, window, close: () => dom.window.close(),
+            registerChunk(file) {
+                window.webpackChunk_N_E = [];
+                try {
+                    window.eval(read(file));
+                    for (const payload of window.webpackChunk_N_E) registry.push(payload.slice(0, 2));
+                } finally {
+                    window.webpackChunk_N_E = registry;
+                }
+            },
+        };
     } catch (error) {
         dom.window.close();
         throw error;
@@ -116,6 +141,45 @@ test('the main route initializes the real layout, Track context menu and their c
         assert.equal(typeof require(98742).g8, 'function');
         assert.equal(typeof require(98742).lU, 'function');
         assert.equal(wave.waveCoverHsl(require(98742).g8('#ff0000')), 'hsl(0 100% 50%)');
+    } finally {
+        fixture.close();
+    }
+});
+
+for (const [route, moduleId, exportName] of [
+    ['index.html', 40186, 'DefaultLayout'],
+    ['index.html', 99931, 'MainPage'],
+    ['video.html', 40186, 'DefaultLayout'],
+    ['video.html', 99931, 'MainPage'],
+    ['album.html', 40186, 'DefaultLayout'],
+    ['not-found.html', 40186, 'DefaultLayout'],
+]) {
+    test(route + ' Flight reference ' + exportName + ' initializes before the parent layout loads', () => {
+        const fixture = nativeWebpack({ route, flightModule: moduleId });
+        try {
+            assert.equal(fixture.require.m[99295], undefined, 'parent SonataProvider factory must still be absent');
+            assert.ok(fixture.require(moduleId)[exportName]);
+            const wave = fixture.require(913004);
+            assert.equal(typeof wave.useWaveCoverPalette, 'function');
+            assert.equal(typeof fixture.require(98742).g8, 'function');
+        } finally {
+            fixture.close();
+        }
+    });
+}
+
+test('the lazy Wave shader reuses the palette after the remaining product scripts arrive', () => {
+    const fixture = nativeWebpack({ flightModule: 99931 });
+    try {
+        fixture.require(99931);
+        const wave = fixture.require(913004);
+        for (const match of read('index.html').matchAll(/<script[^>]+src="([^"]+)"[^>]*>/g)) {
+            const file = match[1].slice(1);
+            if (file.startsWith('_next/static/chunks/') && !/webpack-|polyfills-/.test(file)) fixture.registerChunk(file);
+        }
+        for (const id of [4449, 2179]) fixture.registerChunk('_next/' + fixture.require.u(id));
+        assert.ok(fixture.require(2179).VibeWidgetAnimation, 'native lazy Wave widget must initialize');
+        assert.equal(fixture.require(913004), wave, 'layout and lazy animation must share one palette cache');
     } finally {
         fixture.close();
     }

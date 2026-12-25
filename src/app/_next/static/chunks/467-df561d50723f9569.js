@@ -422,7 +422,7 @@
                 eI = i(67699),
                 eE = i.n(eI);
             // for PulseSync: BEGIN download-to-file action in the track context menu
-            let downloadTrackToFile = (0, a.PA)((t) => {
+            let downloadTrackToFile = (0, n.PA)((t) => {
                 let { track: e } = t,
                     i = (0, r.useMemo)(() => {
                         let t = (e?.artists ?? [])
@@ -431,17 +431,17 @@
                             .join(', ');
                         return [t, e?.title].filter(Boolean).join(' — ');
                     }, [e]),
-                    r = (0, r.useCallback)(() => {
+                    onDownload = (0, r.useCallback)(() => {
                         e?.id && window.musicDesktop?.pulsesync.downloads.track?.(e.id, i);
                     }, [e, i]);
                 return (0, a.jsx)(x.Dr, {
-                    onClick: r,
+                    onClick: onDownload,
                     icon: (0, a.jsx)(p.t, {
                         variant: 'download',
                         size: 'xxs',
                     }),
                     className: eE().root,
-                    'data-test-id': d.S7.CONTEXT_MENU_DOWNLOAD_BUTTON,
+                    'data-test-id': _.S7.CONTEXT_MENU_DOWNLOAD_BUTTON,
                     children: 'Скачать в файл',
                 });
             });

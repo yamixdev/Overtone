@@ -983,7 +983,7 @@
                         getKey: (t) => ''.concat(t, '_').concat(e.id),
                     }))
                     // for PulseSync: BEGIN attach addon track metadata actions
-                    .actions(r(999994).metadataModelActions('track'))
+                    .actions(i(999994).metadataModelActions('track'))
                     // for PulseSync: END attach addon track metadata actions
                     .named('Track');
         },

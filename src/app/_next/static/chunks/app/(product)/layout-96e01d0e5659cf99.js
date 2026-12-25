@@ -12,7 +12,7 @@
                 waveCoverHsl: () => waveCoverHsl,
             });
             const react = require(53548);
-            const coverImages = require(35412);
+            const coverImages = require(98742);
             const settingKey = 'modSettings.vibeAnimationEnhancement.useTrackCoverColors';
             const coverCache = new Map();
             const sampleSize = 32;

@@ -5408,154 +5408,6 @@
             const pulseSyncYnisonV2LocalRestoreSupported = false;
             const pulseSyncUseYnisonV2 = (experiments) => pulseSyncYnisonV2LocalRestoreSupported && experiments.checkExperiment(sT.z.WebNextYnisonV2, 'on');
             // for PulseSync: END retain the native Ynison V1 contract until local restore supports V2
-            // for PulseSync: BEGIN explicit Overtone Link V1 adapter
-            const pulseSyncLinkKey = 'modSettings.overtoneLink.enabled';
-            function usePulseSyncLinkPreference() {
-                const [enabled, setEnabled] = T.useState(() => window.nativeSettings?.get?.(pulseSyncLinkKey) === true);
-                T.useEffect(() => {
-                    const settings = window.musicDesktop?.pulsesync?.settings;
-                    if (!settings) return;
-                    let live = true, changed = false;
-                    const unsubscribe = settings.onChange((_, value) => { changed = true; if (live) setEnabled(value === true); }, pulseSyncLinkKey);
-                    Promise.resolve(settings.get(pulseSyncLinkKey)).then(value => {
-                        if (live && !changed) setEnabled(value === true);
-                    }).catch(() => {});
-                    return () => { live = false; unsubscribe?.(); };
-                }, []);
-                return enabled;
-            }
-            const pulseSyncLinkBusy = status => !status || ['playing', 'loadingMediaSource', 'buffering'].includes(status);
-            function reconcilePulseSyncLinkConnection(client, desired, readStatus, canReconnect, linkEnabled) {
-                if (!client || !canReconnect()) return () => {};
-                if (typeof linkEnabled === 'boolean') {
-                    const activated = linkEnabled && client.linkPreferenceSeen !== true;
-                    client.linkPreferenceSeen = linkEnabled;
-                    if (!linkEnabled) client.linkResyncPending = false;
-                    if (activated && client.connector.state?.connectionState?.value === 'CONNECTED' &&
-                        client.isUpdateFullStateCompleted && !client.takeLinkInitialObservation?.()) client.linkResyncPending = true;
-                }
-                let canceled = false, listener;
-                const apply = () => {
-                    if (canceled || !canReconnect() || client.linkModeSwitching) return;
-                    const current = client.variables;
-                    const connected = client.connector.state?.connectionState?.value === 'CONNECTED';
-                    const modeChanged = current.connectionType !== desired.connectionType || current.isShadow !== desired.isShadow;
-                    if (!connected) { if (modeChanged) client.updateVariables(desired); return; }
-                    if ((!modeChanged && (!client.linkResyncPending || !client.isUpdateFullStateCompleted)) || pulseSyncLinkBusy(readStatus?.value)) return;
-                    const socket = client.connector.socketController?.socket ?? client.connector.socket;
-                    client.linkModeSwitching = true;
-                    if (modeChanged) client.updateVariables(desired);
-                    const finish = () => {
-                        if (!client.linkModeSwitching) return;
-                        client.linkModeSwitching = false;
-                        client.linkModeApply?.();
-                        client.linkReconnect?.();
-                    };
-                    // The modern connector detaches old socket listeners during disconnect. The legacy one
-                    // finishes clearing its history on the old socket close event. Wait for either actual close.
-                    if (socket && socket.readyState !== 3) socket.addEventListener('close', finish, { once: true });
-                    client.connector.disconnect('Overtone Link mode change');
-                    if (!socket || socket.readyState === 3) finish();
-                };
-                client.linkModeApply = apply;
-                listener = readStatus?.onChange?.(apply);
-                apply();
-                return () => { canceled = true; listener?.(); if (client.linkModeApply === apply) client.linkModeApply = null; };
-            }
-            function createOvertoneLinkNativeSource(client, canUse, readPlayback, seekLocal) {
-                const localDeviceId = client.deviceConfig.info.device_id;
-                const connected = () => !client.linkModeSwitching && client.connector.state?.connectionState?.value === 'CONNECTED';
-                const localStatus = () => readPlayback()?.playerState?.status?.value;
-                const canTakeOver = () => {
-                    const status = localStatus();
-                    return canUse() && connected() && client.isUpdateFullStateCompleted && !client.linkModeSwitching && !client.linkResyncPending &&
-                        !client.isSpectator && client.linkSessionSpectator === false && !pulseSyncLinkBusy(status);
-                };
-                return {
-                    localDeviceId,
-                    canTakeOver,
-                    getHandoffBlockReason() {
-                        if (!canUse()) return 'native-ineligible';
-                        if (pulseSyncLinkBusy(localStatus())) return 'local-busy';
-                        if (!connected() || !client.isUpdateFullStateCompleted || client.linkModeSwitching || client.linkResyncPending || client.isSpectator ||
-                            client.linkSessionSpectator !== false) return 'connecting';
-                    },
-                    forgetInitial: () => client.forgetLinkInitialObservation?.(),
-                    cancelLocal: () => client.cancelLinkHandoff?.(),
-                    subscribe(listener) {
-                        client.enableLinkObservation?.();
-                        const cleanups = [
-                            client.connector.on('RECEIVE_MESSAGE', (message) => {
-                                if (!client.linkModeSwitching) listener({
-                                    type: 'state', raw: message.rawData, ready: client.isUpdateFullStateCompleted,
-                                });
-                            }),
-                            client.connector.on('CONNECTED', () => listener({ type: 'connection', online: true })),
-                            client.connector.on('DISCONNECTED', () => listener({ type: 'connection', online: false })),
-                            client.connector.on('HUB_ERROR', () => listener({ type: 'connection', online: false })),
-                            client.connector.on('MESSAGE_LOST', (message) => {
-                                if (message?.update_active_device?.device_id_optional === localDeviceId)
-                                    listener({ type: 'request-lost' });
-                            }),
-                        ];
-                        listener({ type: 'connection', online: connected() });
-                        const initial = client.takeLinkInitialObservation?.();
-                        if (initial && connected()) listener({
-                            type: 'state', raw: initial, ready: true, receivedAt: client.linkInitialObservation?.receivedAt,
-                        });
-                        return () => cleanups.forEach((cleanup) => cleanup());
-                    },
-                    requestLocal(expected) {
-                        if (!canTakeOver() || client.isActive) return false;
-                        if (typeof client.expectLinkHandoff === 'function' && !client.expectLinkHandoff(expected)) return false;
-                        // The normal V1 command chooses only this player's real identity. No optimistic owner change or playback call.
-                        client.connector.updateActiveDevice({ device_id_optional: localDeviceId }, undefined, true);
-                        return true;
-                    },
-                    alignLocalPosition(trackId, albumId, positionMs, expectedPaused) {
-                        if (typeof seekLocal !== 'function' || !canUse() || !connected() || !client.isActive ||
-                            client.isSpectator || !Number.isFinite(positionMs) || positionMs < 0) return;
-                        const local = this.readLocalState();
-                        if (!local?.ready || local.trackId !== trackId || (albumId && local.albumId !== albumId) ||
-                            (typeof expectedPaused === 'boolean' && local.paused !== expectedPaused)) return;
-                        const currentPlayer = readPlayback()?.currentMediaPlayer?.value;
-                        const media = currentPlayer?.currentMediaPlayer ?? currentPlayer;
-                        // The native gapless seek path can start a pending play. Never take that path for a paused handoff.
-                        if (local.paused && media?.pendingGaplessPlay && !media.pausedGaplessPlay) return;
-                        Promise.resolve(seekLocal(positionMs / 1000)).catch(() => {});
-                    },
-                    readLocalState() {
-                        const snapshot = client.stateController.getLocalPlaybackSnapshot?.()?.playerState;
-                        const queue = snapshot?.player_queue;
-                        const item = queue?.playable_list?.[queue.current_playable_index];
-                        const playback = readPlayback();
-                        const player = playback?.playerState;
-                        const pair = playback?.queueState?.currentEntity?.value, entity = pair?.entity;
-                        const meta = entity?.data?.meta;
-                        const status = player?.status?.value;
-                        const paused = status === 'paused' || (status === 'idle' && snapshot?.status?.paused === true);
-                        const parentMedia = playback?.currentMediaPlayer?.value, media = parentMedia?.currentMediaPlayer ?? parentMedia;
-                        const mediaMatches = entity && media?.pulseSyncPlaybackEntity === entity;
-                        const audio = mediaMatches ? media.currentAudioElement?.value : undefined;
-                        if (status === 'playing' && media && entity && !mediaMatches) return null;
-                        if (status === 'playing' && audio && (audio.seeking || audio.readyState < 1)) return null;
-                        const position = Number.isFinite(audio?.currentTime) ? audio.currentTime :
-                            paused && !mediaMatches && Number.isFinite(pair?.positionSec) ? pair.positionSec : player?.progress?.value?.position;
-                        if (!item?.playable_id || (!paused && status !== 'playing') || !Number.isFinite(position)) return null;
-                        const trackId = String(item.playable_id);
-                        const matchingMeta = String(meta?.id ?? '') === trackId ? meta : undefined;
-                        return {
-                            trackId, albumId: String(item.album_id_optional ?? ''),
-                            paused, ready: true, positionMs: Math.round(position * 1000),
-                            title: matchingMeta?.title ?? item.title,
-                            artist: matchingMeta?.artists?.map?.(artist => artist.name).filter(Boolean).join(', ') || item.artist_name || item.artist_title,
-                            cover: matchingMeta?.coverUri ?? item.cover_url_optional,
-                            durationMs: Number.isFinite(player?.progress?.value?.duration) ? Math.round(player.progress.value.duration * 1000) : Number(snapshot.status?.duration_ms),
-                        };
-                    },
-                };
-            }
-            // for PulseSync: END explicit Overtone Link V1 adapter
 
             a.d(t, { SonataProvider: () => ny });
             // for PulseSync: BEGIN sample the active track clock for Discord
@@ -16270,7 +16122,7 @@
                 },
                 sY = (0, C.PA)((e) => {
                     let { sonata: t, isYnisonDisabled: pulseSyncYnisonDisabled } = e,
-                        { experiments: a, slam: r, user: h, freeAccess: f, sonataState: linkSonataState } = (0, si.g)(),
+                        { experiments: a, slam: r, user: h, freeAccess: f } = (0, si.g)(),
                         i = (0, sf.N)(),
                         s = (0, sM.M)(),
                         n = (0, sU.L)(
@@ -16280,8 +16132,7 @@
                             f.isFreeUser ||
                             (void 0 === r.isOfflineModeEnabled ? (0, sV.g)(i.get(sm.U2)) : r.isOfflineModeEnabled),
                     ),
-                        linkEnabled = usePulseSyncLinkPreference(),
-                        o = a.checkExperiment(sT.z.WebNextYnisonActivityInterception, 'on') || linkEnabled,
+                        o = a.checkExperiment(sT.z.WebNextYnisonActivityInterception, 'on'),
                         l = a.checkExperiment(sT.z.WebNextYnisonUseConnectionType, 'on'),
                         u = !o,
                         d = ((e) => {
@@ -16303,35 +16154,9 @@
                     if (n) setTimeout(() => s.localState.onConnectionDisabled(), 0);
                 }, [t, h.isAuthorized, f.isFreeUser, n, s]);
                 // for PulseSync: END attach eligible Ynison plugins after asynchronous account initialization
-                 // for PulseSync: BEGIN bind Link to the authorized native V1 client lifetime
-                 const linkEligibility = T.useRef(null);
-                 linkEligibility.current = () => !n && linkEnabled && o && h.isAuthorized && !f.isFreeUser &&
-                     linkSonataState?.shouldApplyYnisonState && typeof s?.stateController.getLocalPlaybackSnapshot === 'function';
-                 (0, T.useEffect)(() => {
-                     if (!s || n) return;
-                     let detach;
-                     const register = () => {
-                         if (detach || typeof window.__OVERTONE_LINK_REGISTER_NATIVE__ !== 'function') return;
-                         detach = window.__OVERTONE_LINK_REGISTER_NATIVE__(
-                             createOvertoneLinkNativeSource(s,
-                                 () => linkEligibility.current?.(),
-                                 () => window.sonataState, position => t.playbackController.getPlayback(A.MAIN).setProgress(position)),
-                         );
-                     };
-                     register();
-                     document.addEventListener('pulsesync:runtime-ready', register);
-                     return () => {
-                         document.removeEventListener('pulsesync:runtime-ready', register);
-                         detach?.();
-                     };
-                 }, [s, t, n, h.puid]);
-                 // for PulseSync: END bind Link to the authorized native V1 client lifetime
                 ((0, T.useEffect)(() => {
-                        if (!s || n) return;
-                        const playback = t?.playbackController.getPlayback(A.MAIN);
-                        return reconcilePulseSyncLinkConnection(s, { connectionType: d, isShadow: u }, playback?.state?.playerState?.status,
-                            () => !n && h.isAuthorized && !f.isFreeUser, linkEnabled);
-                    }, [d, u, s, t, n, h.isAuthorized, f.isFreeUser, linkEnabled]),
+                        null !== s && s.updateVariables({ connectionType: d, isShadow: u });
+                    }, [d, u, s]),
                         ((e) => {
                             let t = (0, sf.N)(),
                                 { formatMessage: a } = (0, sB.A)(),
@@ -16358,14 +16183,13 @@
                                     // for PulseSync: END skip the server fallback delay when the Ynison connection is disabled
                                 }
                                 let a = () => {
-                                    if (!document.hidden && !s.linkModeSwitching) {
+                                    if (!document.hidden) {
                                         var e;
                                         (n && (null == (e = o.current) ? void 0 : e.getStatus()) === 'offline') ||
                                             s.connector.connect({ oauth: t.get(sm.QG).token, multiAuthUserId: t.get(sm.WA).getPassportUid() });
                                     }
                                 };
                                 i.current = a;
-                                s.linkReconnect = a;
                                 let r = s.stateController.on(
                                     I.p$.UPDATED,
                                     (e) => {
@@ -16378,7 +16202,6 @@
                                     a(),
                                     () => {
                                         (r(), document.removeEventListener('visibilitychange', a), i.current === a && (i.current = null));
-                                        if (s.linkReconnect === a) s.linkReconnect = null;
                                     }
                                 );
                             }, [t, n, o, e.isConnectionDisabled, e.isYnisonActivityInterceptionEnabled, s]),
@@ -16445,7 +16268,7 @@
                                     var e, t;
                                     let a = (null == (t = s.stateController.fullState.diff.player_state) || null == (e = t.status) ? void 0 : e.paused) === !1;
                                     // for PulseSync: BEGIN intercept inactive Ynison playback only when enabled in mod settings
-                                    !linkEnabled && !s.isActive && a && (window.YNISON_INTERCEPT_PLAYBACK ?? false) && s.interceptActivity();
+                                    !s.isActive && a && (window.YNISON_INTERCEPT_PLAYBACK ?? false) && s.interceptActivity();
                                     // for PulseSync: END intercept inactive Ynison playback only when enabled in mod settings
                                 },
                                 'App',
@@ -16453,7 +16276,7 @@
                             return () => {
                                 e();
                             };
-                        }, [n, o, s, linkEnabled]));
+                        }, [n, o, s]));
                 }),
                 sj = (0, C.PA)((e) => {
                     let { isYnisonDisabled: t } = e,
@@ -17496,7 +17319,7 @@
                                         fallbackTypesQueueToVibe: [I.lv.UNSPECIFIED, I.lv.FM_RADIO, I.lv.VIDEO_WAVE, I.lv.LOCAL_TRACKS],
                                         variables: {
                                             get stopOnActivityLoss() {
-                                                return d.checkExperiment(sT.z.WebNextYnisonActivityInterception, 'on') || o.linkModeSwitching || o.linkSessionSpectator === false || !o.isSpectator;
+                                                return d.checkExperiment(sT.z.WebNextYnisonActivityInterception, 'on');
                                             },
                                             get shouldApplyState() {
                                                 return v.isAuthorized && !_.isFreeUser && u.shouldApplyYnisonState;

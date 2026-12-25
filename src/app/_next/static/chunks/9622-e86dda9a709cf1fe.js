@@ -241,9 +241,9 @@
                         { request: n, rid: o } = (0, f.I)({ update_playing_status: i }, t);
                     return (this.sendRequest(n), this.historyController.onMessageSent(o, { ignoreResponse: !0 }), o);
                 }
-                updateActiveDevice(e, t, retainResponse = false) {
+                updateActiveDevice(e, t) {
                     let { request: i, rid: n } = (0, f.I)({ update_active_device: e }, t);
-                    return (this.sendRequest(i), this.historyController.onMessageSent(n, { ignoreResponse: !retainResponse }), n);
+                    return (this.sendRequest(i), this.historyController.onMessageSent(n, { ignoreResponse: !0 }), n);
                 }
                 updateSessionParams(e, t) {
                     let { request: i, rid: n } = (0, f.I)({ update_session_params: e }, t);
@@ -1289,62 +1289,6 @@
                 return { player_state: t, device: e, is_currently_active: !!i.isActive, sync_state_from_eov_optional: null };
             };
             var g = i(37761);
-            // for PulseSync: BEGIN minimal initial Link observation
-            function projectLinkInitialObservation(raw) {
-                const queue = raw.player_state?.player_queue, status = raw.player_state?.status;
-                const current = queue?.playable_list?.[queue.current_playable_index];
-                const string = (value, limit = 256) => typeof value === 'string' ? value.slice(0, limit) : '';
-                const numeric = (value) => typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && value.trim() && value.length < 24 && Number.isFinite(Number(value)) ? Number(value) : undefined;
-                const stamp = (value) => ({ device_id: string(value?.device_id), timestamp_ms: numeric(value?.timestamp_ms) });
-                const player = {};
-                const result = { player_state: player };
-                if (Object.hasOwn(raw, 'active_device_id_optional') || (queue && status && Array.isArray(raw.devices)))
-                    result.active_device_id_optional = string(raw.active_device_id_optional);
-                if (Array.isArray(raw.devices)) result.devices = raw.devices.slice(0, 100).map((device) => ({
-                    info: { device_id: string(device?.info?.device_id), title: string(device?.info?.title), type: string(device?.info?.type, 32) },
-                    is_offline: device?.is_offline === true, capabilities: { can_be_player: device?.capabilities?.can_be_player === true },
-                }));
-                if (queue) player.player_queue = {
-                    current_playable_index: current ? 0 : -1,
-                    playable_list: current ? [{
-                        playable_id: string(current.playable_id), playable_type: string(current.playable_type, 32),
-                        album_id_optional: string(current.album_id_optional), title: string(current.title),
-                        artist_name: string(current.artist_name ?? current.artist_title), cover_url_optional: string(current.cover_url_optional, 1024),
-                    }] : [],
-                    entity_type: string(queue.entity_type, 48), version: stamp(queue.version),
-                };
-                if (status) player.status = {
-                    paused: typeof status.paused === 'boolean' ? status.paused : undefined, progress_ms: numeric(status.progress_ms),
-                    duration_ms: numeric(status.duration_ms), playback_speed: numeric(status.playback_speed), version: stamp(status.version),
-                };
-                return result;
-            }
-            function mergeLinkObservation(previous, raw, now) {
-                const part = projectLinkInitialObservation(raw), last = previous?.raw;
-                const owner = part.active_device_id_optional ?? last?.active_device_id_optional ?? '';
-                const sameOwner = !!last && owner === last.active_device_id_optional;
-                const player = sameOwner ? { ...last.player_state } : {};
-                const allowed = (old, next) => !old?.version || old.version.device_id !== next.version.device_id ||
-                    !(next.version.timestamp_ms < old.version.timestamp_ms);
-                const queue = part.player_state.player_queue, status = part.player_state.status;
-                if (queue && allowed(player.player_queue, queue)) {
-                    const oldItem = player.player_queue?.playable_list[0], newItem = queue.playable_list[0];
-                    if (!newItem || (oldItem && (oldItem.playable_id !== newItem.playable_id || oldItem.album_id_optional !== newItem.album_id_optional)))
-                        delete player.status;
-                    player.player_queue = queue;
-                }
-                let receivedAt = sameOwner ? previous.receivedAt : now;
-                if (status && allowed(player.status, status)) {
-                    const old = player.status;
-                    if (!old || old.version.device_id !== status.version.device_id ||
-                        old.version.timestamp_ms !== status.version.timestamp_ms || old.paused !== status.paused ||
-                        old.progress_ms !== status.progress_ms || old.playback_speed !== status.playback_speed)
-                        receivedAt = now;
-                    player.status = status;
-                }
-                return { raw: { active_device_id_optional: owner, devices: part.devices ?? last?.devices ?? [], player_state: player }, receivedAt };
-            }
-            // for PulseSync: END minimal initial Link observation
             function createLocalYnisonState(client, initialUserId) {
                 let accountId = null;
                 let serverStateReceived = false;
@@ -1470,46 +1414,6 @@
                 };
             }
             class O {
-                takeLinkInitialObservation() {
-                    const initial = this.linkInitialObservation;
-                    if (!initial || !this.isUpdateFullStateCompleted) return null;
-                    const raw = initial.raw, owner = raw.active_device_id_optional;
-                    const pausedOwner = raw.player_state?.status?.paused === true && owner &&
-                        raw.devices?.some(device => device.info?.device_id === owner && !device.is_offline);
-                    if (!pausedOwner && Date.now() - initial.receivedAt > 600000) return null;
-                    return raw;
-                }
-                enableLinkObservation() {
-                    this.linkObservationEnabled = true;
-                }
-                forgetLinkInitialObservation() {
-                    this.linkObservationEnabled = false;
-                    this.linkInitialObservation = null;
-                    this.cancelLinkHandoff();
-                }
-                expectLinkHandoff(expected) {
-                    if (!this.isUpdateFullStateCompleted || this.isSpectator || this.linkSessionSpectator !== false || this.isActive ||
-                        !expected?.sourceId || !expected.trackId || typeof expected.paused !== 'boolean') return false;
-                    const seen = this.takeLinkInitialObservation();
-                    const queue = seen?.player_state?.player_queue;
-                    const item = queue?.playable_list?.[queue.current_playable_index];
-                    if (seen?.active_device_id_optional !== expected.sourceId || String(item?.playable_id ?? '') !== expected.trackId ||
-                        String(item?.album_id_optional ?? '') !== expected.albumId || seen.player_state.status?.paused !== expected.paused) return false;
-                    this.pendingLinkHandoff = { ...expected, deadline: Date.now() + 8000 };
-                    return true;
-                }
-                cancelLinkHandoff() { this.pendingLinkHandoff = null; }
-                acceptsLinkHandoff(raw) {
-                    const pending = this.pendingLinkHandoff;
-                    if (!pending) return false;
-                    if (Date.now() > pending.deadline) { this.cancelLinkHandoff(); return false; }
-                    if (raw.active_device_id_optional === pending.sourceId) return false;
-                    this.cancelLinkHandoff();
-                    const queue = raw.player_state?.player_queue, item = queue?.playable_list?.[queue.current_playable_index];
-                    return this.linkSessionSpectator === false && raw.active_device_id_optional === this.deviceConfig.info.device_id &&
-                        String(item?.playable_id ?? '') === pending.trackId && String(item?.album_id_optional ?? '') === pending.albumId &&
-                        raw.player_state.status?.paused === pending.paused;
-                }
                 get isActive() {
                     let e = this.stateController.currentState.active_device_id_optional;
                     return !!(e && e === this.deviceConfig.info.device_id);
@@ -1535,17 +1439,6 @@
                         this.stateController.on(o.PARSING_ERROR, this.metricsController.onYnisonStateParsingError.bind(this.metricsController)));
                 }
                 onMessageReceived(e) {
-                    // A closing session still uses its previous wire mode. Do not apply a late frame after Link changes that mode.
-                    if (this.linkModeSwitching) return;
-                    // Link retains its explicit request response. A partial acknowledgement is not a full native player state.
-                    const raw = e.rawData;
-                    if (!raw?.player_state?.status || !raw?.player_state?.player_queue ||
-                        !Array.isArray(raw.devices)) {
-                        if (raw && this.linkObservationEnabled && this.isUpdateFullStateCompleted &&
-                            ('active_device_id_optional' in raw || raw.player_state || Array.isArray(raw.devices)))
-                            this.linkInitialObservation = mergeLinkObservation(this.linkInitialObservation, raw, Date.now());
-                        return;
-                    }
                     // for PulseSync: BEGIN forward state changes from other Ynison devices to the desktop bridge
                     const sourceDeviceId = e.rawData?.player_state?.status?.version?.device_id;
                     if (sourceDeviceId && sourceDeviceId !== this.deviceConfig.info.device_id) {
@@ -1553,13 +1446,9 @@
                     }
                     // for PulseSync: END forward state changes from other Ynison devices to the desktop bridge
                     let t = this.getMessageContext(e);
-                    this.updateFullStateCompletion(t);
-                    if (this.linkObservationEnabled && this.isUpdateFullStateCompleted)
-                        this.linkInitialObservation = mergeLinkObservation(this.linkInitialObservation, raw, Date.now());
-                    const confirmedLinkHandoff = this.acceptsLinkHandoff(raw);
-                    if (!this.shouldIgnoreMessage(t)) {
+                    if ((this.updateFullStateCompletion(t), !this.shouldIgnoreMessage(t))) {
                         let i = this.processMessageState(e, t);
-                        if (confirmedLinkHandoff || (this.localState?.awaitingServerState && t.isCurrentUpdateFullStateMessage)) i.skipVersionCompare = true;
+                        if (this.localState?.awaitingServerState && t.isCurrentUpdateFullStateMessage) i.skipVersionCompare = true;
                         this.stateController.updateState(Object.assign(Object.assign({}, i), { isStateForRestore: t.isCurrentUpdateFullStateMessage }));
                     }
                     if (this.isUpdateFullStateCompleted) this.localState?.onServerState(e.rawData);
@@ -1598,7 +1487,6 @@
                 }
                 updateFullStateCompletion(e) {
                     this.isUpdateFullStateCompleted = this.isUpdateFullStateCompleted || e.isCurrentUpdateFullStateMessage;
-                    if (e.isCurrentUpdateFullStateMessage) this.linkResyncPending = false;
                 }
                 shouldOverridePauseState(e) {
                     return (e.isCurrentUpdateFullStateMessage && e.deviceTransition.willStayPassive) || e.deviceTransition.willBecomePassive;
@@ -1676,7 +1564,6 @@
                     );
                 }
                 onStateChanged(e) {
-                    if (this.linkModeSwitching) return;
                     let t = !!(this.stateController.currentState.active_device_id_optional && !this.isActive);
                     if (this.isUpdateFullStateCompleted && !t) {
                         var i, n;
@@ -1691,7 +1578,6 @@
                     }
                 }
                 onConnected() {
-                    this.linkSessionSpectator = this.isSpectator;
                     this.updateFullStateMessageRid = this.connector.updateFullState(
                         b(
                             this.createOutgoingDeviceData(),
@@ -1705,9 +1591,6 @@
                 }
                 onDisconnected() {
                     ((this.isUpdateFullStateCompleted = !1), (this.updateFullStateMessageRid = null));
-                    this.linkInitialObservation = null;
-                    this.linkSessionSpectator = null;
-                    this.cancelLinkHandoff();
                 }
                 interceptActivity() {
                     let e = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : u.sO.INTERCEPT_EAGER;
@@ -1741,7 +1624,6 @@
                         (this.deviceConfig = e.deviceConfig),
                         (this.variables = e.variables),
                         (this.logger = e.logger));
-                    this.linkSessionSpectator = null;
                     let t = (0, g.c)();
                     this.stateController = new f({ deviceConfig: this.deviceConfig });
                     let i = !0 === e.variables.newConnector ? S.P : C.K;
@@ -1803,8 +1685,6 @@
                             this.logger.error('[Ynison] Hub error: '.concat(e.error.message), Object.assign({}, e));
                         }));
                     this.localState = createLocalYnisonState(this, e.multiAuthUserId);
-                    this.linkObservationEnabled = window.OVERTONE_LINK_INITIAL_ENABLED === true;
-                    this.linkInitialObservation = null;
                 }
             }
             class R {
@@ -2139,9 +2019,9 @@
                         { request: n, rid: o } = (0, l.I)({ update_playing_status: i }, t);
                     return (this.sendRequest(n), this.historyController.onMessageSent(o, { ignoreResponse: !0 }), o);
                 }
-                updateActiveDevice(e, t, retainResponse = false) {
+                updateActiveDevice(e, t) {
                     let { request: i, rid: n } = (0, l.I)({ update_active_device: e }, t);
-                    return (this.sendRequest(i), this.historyController.onMessageSent(n, { ignoreResponse: !retainResponse }), n);
+                    return (this.sendRequest(i), this.historyController.onMessageSent(n, { ignoreResponse: !0 }), n);
                 }
                 updateSessionParams(e, t) {
                     let { request: i, rid: n } = (0, l.I)({ update_session_params: e }, t);

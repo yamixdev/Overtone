@@ -151,3 +151,76 @@ test('5.133.2 playback pause cancels a source request before any local playback'
     await pendingPlay;
     assert.deepEqual(started, []);
 });
+
+test('V1 device diff publishes a disappeared device without unrelated state changes', () => {
+    const source = findChunk('function createLocalYnisonState(client, initialUserId)');
+    const begin = source.indexOf('calculateDevicesDiff(e) {');
+    const end = source.indexOf('calculateEntityIdDiff(e) {', begin);
+    assert(begin >= 0 && end > begin);
+    const method = vm.runInNewContext('({' + source.slice(begin, end).trim() + '})').calculateDevicesDiff;
+    const browser = { info: { device_id: 'browser' }, is_offline: false };
+    const phone = { info: { device_id: 'phone' }, is_offline: false };
+    const state = { devices: [browser, phone] };
+    const native = { state, options: { deviceConfig: { info: { device_id: 'local' } } }, diff: {} };
+    method.call(native, { newState: { devices: [browser, phone] } });
+    assert.equal(native.diff.devices, undefined);
+    method.call(native, { newState: { devices: [browser] } });
+    assert.equal(native.diff.devices.length, 1);
+    assert.equal(native.diff.changedConnectionStatusDevice.info.device_id, 'phone');
+    assert.equal(native.diff.changedConnectionStatusDevice.is_offline, true);
+    assert.equal(phone.is_offline, false);
+});
+test('V1 connector ignores late events from a replaced socket and accepts current events', () => {
+    const source = findChunk('function createLocalYnisonState(client, initialUserId)');
+    const begin = source.indexOf('connectToHub() {');
+    const end = source.indexOf('reconnect() {', begin);
+    assert(begin >= 0 && end > begin);
+    class FakeSocket extends EventTarget {}
+    const method = vm.runInNewContext('({' + source.slice(begin, end).trim() + '})', {
+        WebSocket: FakeSocket,
+        p: { m: () => ({}) }, n: { i: { CONNECTED: 'connected', DISCONNECTED: 'disconnected' } },
+        r: { H: { CONNECTED: 'connected', DISCONNECTED: 'disconnected', CONNECTION_ERROR: 'error' } },
+        C: { Z: Error }, a: { t: { HUB: 'hub' } },
+        s: { d: { CLIENT: 'client', SERVER: 'server' } }, S: '[CLIENT-REASON]',
+    }).connectToHub;
+    const events = [], messages = [];
+    let clears = 0, reconnects = 0;
+    const client = {
+        connectorConfig: { device: {}, hubConnectionConfig: { protocol: 'wss://', path: '/test' }, reconnectAttemptsLimit: 2 },
+        state: { redirectorResponse: { value: { host: 'synthetic.invalid' } }, connectionState: { value: 'connecting' } },
+        reconnectAttempts: 0,
+        emitter: { emit: (name) => events.push(name) },
+        onReceiveMessage: () => messages.push('received'),
+        clearConnection() { clears++; this.socket = null; },
+        reconnect() { reconnects++; },
+    };
+    method.call(client);
+    const old = client.socket;
+    method.call(client);
+    const current = client.socket;
+    for (const name of ['open', 'message', 'error', 'close']) {
+        const event = new Event(name);
+        if (name === 'close') Object.defineProperty(event, 'reason', { value: '' });
+        old.dispatchEvent(event);
+    }
+    assert.equal(client.socket, current);
+    assert.equal(client.state.connectionState.value, 'connecting');
+    assert.equal(clears, 0);
+    assert.equal(reconnects, 0);
+    assert.deepEqual(events, []);
+    assert.deepEqual(messages, []);
+    current.dispatchEvent(new Event('open'));
+    current.dispatchEvent(new Event('message'));
+    assert.equal(client.state.connectionState.value, 'connected');
+    assert.deepEqual(events, ['connected']);
+    assert.deepEqual(messages, ['received']);
+    current.dispatchEvent(new Event('error'));
+    assert.equal(reconnects, 1);
+    const close = new Event('close');
+    Object.defineProperty(close, 'reason', { value: '' });
+    current.dispatchEvent(close);
+    assert.equal(clears, 1);
+    assert.equal(client.socket, null);
+    assert.equal(client.state.connectionState.value, 'disconnected');
+    assert.deepEqual(events, ['connected', 'error', 'disconnected']);
+});

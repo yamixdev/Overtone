@@ -74,3 +74,24 @@ for (const paused of [true,false]) {
         assert.notEqual(changes[1].skipVersionCompare,true);
     });
 }
+
+test('packets arriving on the retiring mode cannot apply playback or revive the Link observation', () => {
+    const {client,frame}=native();
+    const seen=client.linkInitialObservation;
+    client.linkModeSwitching=true;
+    let updates=0,commands=0,listener;
+    client.stateController.updateState=()=>updates++;
+    client.connector={
+        state:{connectionState:{value:'CONNECTED'}},
+        on(event,cb){if(event==='RECEIVE_MESSAGE')listener=cb;return()=>{};},
+        updatePlayerState(){commands++;},
+    };
+    client.onMessageReceived({rawData:{...frame,active_device_id_optional:'local'}});
+    client.onStateChanged({diff:{player_state:{}},state:frame});
+    assert.equal(updates,0);assert.equal(commands,0);
+    assert.equal(client.linkInitialObservation,seen);
+    const events=[];
+    const off=createSource(client,()=>true,()=>({playerState:{status:{value:'paused'}}})).subscribe(event=>events.push(event));
+    assert.equal(events.length,1);assert.equal(events[0].online,false);
+    listener({rawData:frame});assert.equal(events.length,1);off();
+});

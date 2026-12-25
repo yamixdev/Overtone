@@ -1535,6 +1535,8 @@
                         this.stateController.on(o.PARSING_ERROR, this.metricsController.onYnisonStateParsingError.bind(this.metricsController)));
                 }
                 onMessageReceived(e) {
+                    // A closing session still uses its previous wire mode. Do not apply a late frame after Link changes that mode.
+                    if (this.linkModeSwitching) return;
                     // Link retains its explicit request response. A partial acknowledgement is not a full native player state.
                     const raw = e.rawData;
                     if (!raw?.player_state?.status || !raw?.player_state?.player_queue ||
@@ -1674,6 +1676,7 @@
                     );
                 }
                 onStateChanged(e) {
+                    if (this.linkModeSwitching) return;
                     let t = !!(this.stateController.currentState.active_device_id_optional && !this.isActive);
                     if (this.isUpdateFullStateCompleted && !t) {
                         var i, n;

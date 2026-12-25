@@ -5464,7 +5464,7 @@
             }
             function createOvertoneLinkNativeSource(client, canUse, readPlayback, seekLocal) {
                 const localDeviceId = client.deviceConfig.info.device_id;
-                const connected = () => client.connector.state?.connectionState?.value === 'CONNECTED';
+                const connected = () => !client.linkModeSwitching && client.connector.state?.connectionState?.value === 'CONNECTED';
                 const localStatus = () => readPlayback()?.playerState?.status?.value;
                 const canTakeOver = () => {
                     const status = localStatus();
@@ -5485,9 +5485,11 @@
                     subscribe(listener) {
                         client.enableLinkObservation?.();
                         const cleanups = [
-                            client.connector.on('RECEIVE_MESSAGE', (message) => listener({
-                                type: 'state', raw: message.rawData, ready: client.isUpdateFullStateCompleted,
-                            })),
+                            client.connector.on('RECEIVE_MESSAGE', (message) => {
+                                if (!client.linkModeSwitching) listener({
+                                    type: 'state', raw: message.rawData, ready: client.isUpdateFullStateCompleted,
+                                });
+                            }),
                             client.connector.on('CONNECTED', () => listener({ type: 'connection', online: true })),
                             client.connector.on('DISCONNECTED', () => listener({ type: 'connection', online: false })),
                             client.connector.on('HUB_ERROR', () => listener({ type: 'connection', online: false })),

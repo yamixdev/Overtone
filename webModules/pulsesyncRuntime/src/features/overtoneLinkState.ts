@@ -84,12 +84,17 @@ function normalizeStatus(status: Record<string, unknown>, receivedAt: number) {
     const sampledAt = stamp !== undefined && stamp <= receivedAt && receivedAt - stamp <= durationMs / speed + freshnessMs ? stamp : receivedAt;
     return { progressMs: Math.min(durationMs, progressMs), durationMs, speed, paused: status.paused, sampledAt, observedAt: receivedAt };
 }
+
 function readCurrentItem(queue: Record<string, unknown>) {
     if (!Array.isArray(queue.playable_list) || queue.playable_list.length > 10_000 ||
         typeof queue.current_playable_index !== 'number' || !Number.isInteger(queue.current_playable_index)) return null;
     const item = record(queue.playable_list[queue.current_playable_index]);
     const id = text(item?.playable_id), context = text(queue.entity_type, 48);
-    if (!id || !item) return null;
+
+    if (!id || !item) {
+        return null;
+    }
+
     return {
         id, albumId: text(item.album_id_optional), title: text(item.title), artist: text(item.artist_name ?? item.artist_title),
         cover: text(item.cover_url_optional, 1024), context: item.playable_type === 'TRACK' ? context : 'UNSUPPORTED',
@@ -162,18 +167,25 @@ export function createOvertoneLinkController(time: Clock = clock) {
         if (!pending || transfer !== 'confirming' || !source || activeId !== source.localDeviceId || !track) return;
         let local: ReturnType<LinkNativeSource['readLocalState']>;
         try { local = source.readLocalState(); } catch { return; }
+
         // A server ACK and the right track do not prove the cursor moved. Accept time
         // spent switching devices, but never declare success if a song restarted at zero.
         const elapsed = pending.paused ? 0 : Math.max(0, time.now() - pending.requestedAt) * pending.speed;
+
         if (!local?.ready || local.trackId !== track.id || !Number.isFinite(local.positionMs) ||
-            (track.albumId && local.albumId !== track.albumId) || local.paused !== pending.paused) return;
+            (track.albumId && local.albumId !== track.albumId) || local.paused !== pending.paused) {
+            return;
+        }
+
         const latestPosition = Math.min(track.durationMs, pending.positionMs + elapsed);
+
         if (local.positionMs >= pending.positionMs - 2000 && local.positionMs <= latestPosition + 2000) {
             finish('complete');
         } else if (local.positionMs < pending.positionMs - 2000 && !pending.seekIssued && source.alignLocalPosition) {
             // The native V1 reply may contain progress at the last pause/seek, not at takeover.
             // Correct only an early cursor, once, on this device after authenticated ownership.
             pending.seekIssued = true;
+
             try { source.alignLocalPosition(track.id, track.albumId, latestPosition); } catch { /* Wait for actual local confirmation. */ }
         }
     }
@@ -202,8 +214,12 @@ export function createOvertoneLinkController(time: Clock = clock) {
             track = null;
             queueVersion = statusVersion = null;
             item = playback = null;
-            if (!pending) finish('idle');
+
+            if (!pending) {
+                finish('idle');
+            }
         }
+
         const receivedAt = Number.isFinite(event.receivedAt) ? Math.min(time.now(), event.receivedAt!) : time.now();
         const player = record(data.player_state);
         const queue = record(player?.player_queue), status = record(player?.status);
@@ -212,10 +228,18 @@ export function createOvertoneLinkController(time: Clock = clock) {
             if (!older(queueVersion, nextQueue) && !older(statusVersion, nextStatus)) {
                 if (queue) {
                     const nextItem = readCurrentItem(queue);
-                    if (!nextItem || (item && (item.id !== nextItem.id || item.albumId !== nextItem.albumId))) playback = null;
+
+                    if (!nextItem || (item && (item.id !== nextItem.id || item.albumId !== nextItem.albumId))) {
+                        playback = null;
+                    }
+
                     item = nextItem;
                 }
-                if (status) playback = normalizeStatus(status, receivedAt);
+
+                if (status) {
+                    playback = normalizeStatus(status, receivedAt);
+                }
+
                 const next = item && playback ? { ...item, ...playback } : null;
                 // A repeated snapshot must not re-anchor the same position to its later receive time.
                 if (next && track && trackIdentity(next) === trackIdentity(track) && statusVersion && nextStatus &&
@@ -225,10 +249,17 @@ export function createOvertoneLinkController(time: Clock = clock) {
                 if (queue) queueVersion = nextQueue;
                 if (status) statusVersion = nextStatus;
                 track = next;
-                if (next) sequence++;
+
+                if (next) {
+                    sequence++;
+                }
             }
         }
-        if (!activeId) track = null;
+
+        if (!activeId) {
+            track = null;
+        }
+
         if (pending) {
             const key = trackIdentity(track);
             if (activeId !== pending.sourceId && activeId !== source.localDeviceId) finish('changed', true);
@@ -308,6 +339,7 @@ export function createOvertoneLinkController(time: Clock = clock) {
                 emit();
             }, transferTimeoutMs);
             const requestedAt = time.now();
+
             pending = { sourceId: activeId, trackKey: key, paused: track.paused, positionMs: linkPosition(track, requestedAt),
                 requestedAt, speed: track.speed, seekIssued: false, timer };
             transfer = 'requesting';
@@ -327,24 +359,33 @@ type LinkSettings = {
 export function bindOvertoneLinkSetting(settings: LinkSettings, setEnabled: (enabled: boolean) => void, setRemoteOnly?: (enabled: boolean) => void) {
     const remoteOnlyKey = 'modSettings.overtoneLink.remoteOnly';
     let alive = true;
-    const revisions = new Map<string, number>();
+    const changed = new Set<string>();
     const apply = (key: string, value: unknown) => {
-        if (key === OVERTONE_LINK_SETTING) setEnabled(value === true);
-        else if (key === remoteOnlyKey) setRemoteOnly?.(value !== false);
+        if (key === OVERTONE_LINK_SETTING) {
+            setEnabled(value === true);
+        } else if (key === remoteOnlyKey) {
+            setRemoteOnly?.(value !== false);
+        }
     };
     const unsubscribe = settings.onChange((key, value) => {
-        if (!alive || (key !== OVERTONE_LINK_SETTING && key !== remoteOnlyKey)) return;
-        revisions.set(key, (revisions.get(key) ?? 0) + 1);
+        if (!alive || (key !== OVERTONE_LINK_SETTING && key !== remoteOnlyKey)) {
+            return;
+        }
+
+        changed.add(key);
         apply(key, value);
     });
+
     for (const key of setRemoteOnly ? [remoteOnlyKey, OVERTONE_LINK_SETTING] : [OVERTONE_LINK_SETTING]) {
-        const revision = revisions.get(key);
-        void settings.get(key).then(value => {
-            if (alive && revision === revisions.get(key)) apply(key, value);
-        }).catch(() => {
-            if (alive && revision === revisions.get(key)) apply(key, undefined);
-        });
+        const initial = (value: unknown) => {
+            if (alive && !changed.has(key)) {
+                apply(key, value);
+            }
+        };
+
+        void settings.get(key).then(initial, () => initial(undefined));
     }
+
     return () => {
         alive = false;
         unsubscribe();

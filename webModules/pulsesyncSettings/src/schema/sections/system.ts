@@ -150,8 +150,8 @@ export const overtoneLinkSchema = defineSettingsSection({
             type: 'note',
             id: 'overtone-link-v2',
             text: linkText(
-                'Экспериментальный Ynison V2 пока недоступен: его механизм восстановления очереди и громкости несовместим с текущим сохранением состояния Overtone. Используется V1.',
-                'Experimental Ynison V2 is not available yet: its queue and volume restore mechanism is incompatible with Overtone’s current state persistence. V1 is used instead.',
+                'Используется V1. В Яндекс Музыке 5.133.2 экспериментальный V2 может сменить устройство, не восстановив позицию и воспроизведение. Пока такой перенос не поддерживается.',
+                'V1 is active. The experimental V2 client in Yandex Music 5.133.2 can change devices without restoring the playback position or starting playback. V2 handoff is not supported yet.',
             ),
         },
     ],

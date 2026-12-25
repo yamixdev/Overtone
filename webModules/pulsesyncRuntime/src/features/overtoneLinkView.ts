@@ -566,7 +566,9 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
     const remotes = new Map<string, ReturnType<typeof deviceRow>>(),
         local = deviceRow(true);
     let open = false,
-        deviceKey = '';
+        deviceKey = '',
+        lastTransfer: LinkSnapshot['transfer'] = 'idle',
+        failureUntil = 0;
 
     function setOpen(value: boolean, focus = false) {
         open = value && !host.hidden;
@@ -613,7 +615,18 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
             const pending = transfer === 'requesting' || transfer === 'confirming';
             const playingElsewhere = snapshot.available && snapshot.online && snapshot.ready && !snapshot.stale &&
                 active?.online && !active.local && track && !track.paused;
-            host.hidden = !options.visible || !snapshot.enabled || (options.remoteOnly === true && !playingElsewhere && !pending);
+            const failed = transfer === 'timeout' || transfer === 'failed' || transfer === 'changed';
+
+            if (transfer !== lastTransfer) {
+                lastTransfer = transfer;
+                failureUntil = failed ? Date.now() + 6000 : 0;
+            }
+
+            // An unconfirmed transfer must not silently disappear as though the audio had moved.
+            const showFailure = failed && Date.now() < failureUntil;
+
+            host.hidden = !options.visible || !snapshot.enabled ||
+                (options.remoteOnly === true && !playingElsewhere && !pending && !showFailure);
             host.inert = host.hidden;
 
             if (host.hidden) {
@@ -630,7 +643,7 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
             const here = Boolean(active?.local);
             const deviceName = (d?: LinkDevice) =>
                 d?.local ? t.local : d?.title || t.types[d?.type ?? ''] || t.unknownDevice;
-            const unconfirmed = here && (transfer === 'timeout' || transfer === 'failed' || transfer === 'changed');
+            const unconfirmed = failed && (here || !playingElsewhere);
             const observation = observationStatus(snapshot, active, t);
             const transferLabel = pending ? t.pending : unconfirmed ? t.unconfirmed : '';
             const noTrack = snapshot.activeDeviceId ? t.waiting : t.noTrack;

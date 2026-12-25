@@ -194,3 +194,15 @@ test('pinned Link distinguishes an absent browser from a silent one without blam
     assert.match(host.textContent,/Ynison lists the web player but reports no active device/);
     f.view.destroy();f.dom.window.close();
 });
+
+test('auto mode distinguishes a timed out local player from a confirmed transfer', (t) => {
+    t.mock.timers.enable({apis:['Date'],now:1000});
+    const f=fixture(),host=f.doc.querySelector('[data-overtone-link]');
+    const state={...snapshot,activeDeviceId:'local',devices:snapshot.devices.map(d=>({...d,active:d.local})),canTakeOver:false};
+    const show=transfer=>f.view.render({...state,transfer},{visible:true,language:'ru',positionMs:20000,remoteOnly:true});
+    show('confirming');assert.equal(host.hidden,false);
+    show('timeout');assert.equal(host.hidden,false,'an unconfirmed switch must not look successful');
+    assert.match(host.querySelector('[aria-controls]').textContent,/Перенос не подтверждён/);
+    t.mock.timers.tick(10000);show('timeout');assert.equal(host.hidden,true);
+    f.view.destroy();f.dom.window.close();
+});

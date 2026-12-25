@@ -1287,30 +1287,58 @@
             var g = i(37761);
             // for PulseSync: BEGIN minimal initial Link observation
             function projectLinkInitialObservation(raw) {
-                const state = raw.player_state, queue = state.player_queue, status = state.status;
-                const current = queue.playable_list?.[queue.current_playable_index];
+                const queue = raw.player_state?.player_queue, status = raw.player_state?.status;
+                const current = queue?.playable_list?.[queue.current_playable_index];
                 const string = (value, limit = 256) => typeof value === 'string' ? value.slice(0, limit) : '';
-                const numeric = (value) => typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && value.length < 24 && Number.isFinite(Number(value)) ? Number(value) : undefined;
+                const numeric = (value) => typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && value.trim() && value.length < 24 && Number.isFinite(Number(value)) ? Number(value) : undefined;
                 const stamp = (value) => ({ device_id: string(value?.device_id), timestamp_ms: numeric(value?.timestamp_ms) });
-                return {
-                    active_device_id_optional: string(raw.active_device_id_optional),
-                    devices: raw.devices.slice(0, 100).map((device) => ({
-                        info: { device_id: string(device?.info?.device_id), title: string(device?.info?.title), type: string(device?.info?.type, 32) },
-                        is_offline: device?.is_offline === true, capabilities: { can_be_player: device?.capabilities?.can_be_player === true },
-                    })),
-                    player_state: {
-                        player_queue: {
-                            current_playable_index: current ? 0 : -1,
-                            playable_list: current ? [{
-                                playable_id: string(current.playable_id), playable_type: string(current.playable_type, 32),
-                                album_id_optional: string(current.album_id_optional), title: string(current.title),
-                                artist_name: string(current.artist_name ?? current.artist_title), cover_url_optional: string(current.cover_url_optional, 1024),
-                            }] : [],
-                            entity_type: string(queue.entity_type, 48), version: stamp(queue.version),
-                        },
-                        status: { paused: typeof status.paused === 'boolean' ? status.paused : undefined, progress_ms: numeric(status.progress_ms), duration_ms: numeric(status.duration_ms), playback_speed: numeric(status.playback_speed), version: stamp(status.version) },
-                    },
+                const player = {};
+                const result = { player_state: player };
+                if (Object.hasOwn(raw, 'active_device_id_optional') || (queue && status && Array.isArray(raw.devices)))
+                    result.active_device_id_optional = string(raw.active_device_id_optional);
+                if (Array.isArray(raw.devices)) result.devices = raw.devices.slice(0, 100).map((device) => ({
+                    info: { device_id: string(device?.info?.device_id), title: string(device?.info?.title), type: string(device?.info?.type, 32) },
+                    is_offline: device?.is_offline === true, capabilities: { can_be_player: device?.capabilities?.can_be_player === true },
+                }));
+                if (queue) player.player_queue = {
+                    current_playable_index: current ? 0 : -1,
+                    playable_list: current ? [{
+                        playable_id: string(current.playable_id), playable_type: string(current.playable_type, 32),
+                        album_id_optional: string(current.album_id_optional), title: string(current.title),
+                        artist_name: string(current.artist_name ?? current.artist_title), cover_url_optional: string(current.cover_url_optional, 1024),
+                    }] : [],
+                    entity_type: string(queue.entity_type, 48), version: stamp(queue.version),
                 };
+                if (status) player.status = {
+                    paused: typeof status.paused === 'boolean' ? status.paused : undefined, progress_ms: numeric(status.progress_ms),
+                    duration_ms: numeric(status.duration_ms), playback_speed: numeric(status.playback_speed), version: stamp(status.version),
+                };
+                return result;
+            }
+            function mergeLinkObservation(previous, raw, now) {
+                const part = projectLinkInitialObservation(raw), last = previous?.raw;
+                const owner = part.active_device_id_optional ?? last?.active_device_id_optional ?? '';
+                const sameOwner = !!last && owner === last.active_device_id_optional;
+                const player = sameOwner ? { ...last.player_state } : {};
+                const allowed = (old, next) => !old?.version || old.version.device_id !== next.version.device_id ||
+                    !(next.version.timestamp_ms < old.version.timestamp_ms);
+                const queue = part.player_state.player_queue, status = part.player_state.status;
+                if (queue && allowed(player.player_queue, queue)) {
+                    const oldItem = player.player_queue?.playable_list[0], newItem = queue.playable_list[0];
+                    if (!newItem || (oldItem && (oldItem.playable_id !== newItem.playable_id || oldItem.album_id_optional !== newItem.album_id_optional)))
+                        delete player.status;
+                    player.player_queue = queue;
+                }
+                let receivedAt = sameOwner ? previous.receivedAt : now;
+                if (status && allowed(player.status, status)) {
+                    const old = player.status;
+                    if (!old || old.version.device_id !== status.version.device_id ||
+                        old.version.timestamp_ms !== status.version.timestamp_ms || old.paused !== status.paused ||
+                        old.progress_ms !== status.progress_ms || old.playback_speed !== status.playback_speed)
+                        receivedAt = now;
+                    player.status = status;
+                }
+                return { raw: { active_device_id_optional: owner, devices: part.devices ?? last?.devices ?? [], player_state: player }, receivedAt };
             }
             // for PulseSync: END minimal initial Link observation
             function createLocalYnisonState(client, initialUserId) {
@@ -1479,8 +1507,9 @@
                     const raw = e.rawData;
                     if (!raw?.player_state?.status || !raw?.player_state?.player_queue ||
                         !Array.isArray(raw.devices)) {
-                        // Never replay an older full snapshot across a later, incomplete change of owner or track.
-                        if (raw && ('active_device_id_optional' in raw || raw.player_state || Array.isArray(raw.devices))) this.linkInitialObservation = null;
+                        if (raw && this.linkObservationEnabled && this.isUpdateFullStateCompleted &&
+                            ('active_device_id_optional' in raw || raw.player_state || Array.isArray(raw.devices)))
+                            this.linkInitialObservation = mergeLinkObservation(this.linkInitialObservation, raw, Date.now());
                         return;
                     }
                     // for PulseSync: BEGIN forward state changes from other Ynison devices to the desktop bridge
@@ -1492,7 +1521,7 @@
                     let t = this.getMessageContext(e);
                     this.updateFullStateCompletion(t);
                     if (this.linkObservationEnabled && this.isUpdateFullStateCompleted)
-                        this.linkInitialObservation = { raw: projectLinkInitialObservation(raw), receivedAt: Date.now() };
+                        this.linkInitialObservation = mergeLinkObservation(this.linkInitialObservation, raw, Date.now());
                     if (!this.shouldIgnoreMessage(t)) {
                         let i = this.processMessageState(e, t);
                         if (this.localState?.awaitingServerState && t.isCurrentUpdateFullStateMessage) i.skipVersionCompare = true;

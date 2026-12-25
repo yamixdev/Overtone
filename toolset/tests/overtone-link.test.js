@@ -354,3 +354,27 @@ test('one local cursor correction after ACK, never before, and success waits for
     f.setPosition(26000);
     assert.equal(f.controller.getSnapshot().transfer,'complete');
 });
+
+test('a late Link observer receives split browser updates before the UI mounts, never an old owner or cursor', () => {
+    const {client,packet}=nativeLinkBufferFixture();
+    packet({...frame(),rid:'join'});
+    packet({devices:[device('local','WEB_DESKTOP'),device('browser')]});
+    assert.equal(client.takeLinkInitialObservation()?.active_device_id_optional,'browser','device presence must not discard the track');
+    packet({active_device_id_optional:'phone',devices:[device('local','WEB_DESKTOP'),device('phone','ANDROID')]});
+    const old=client.takeLinkInitialObservation();
+    assert.equal(old.active_device_id_optional,'phone');
+    assert.equal(old.player_state.player_queue,undefined,'never pair a new owner with an old queue');
+    const remote=frame({active:'phone',track:'t2',stamp:2000,progress:65000});
+    packet({player_state:{player_queue:remote.player_state.player_queue}});
+    assert.equal(client.takeLinkInitialObservation().player_state.status,undefined,'the previous owner’s cursor cannot apply');
+    packet({player_state:{status:remote.player_state.status}});
+    const fresh=client.takeLinkInitialObservation();
+    assert.equal(fresh.player_state.player_queue.playable_list[0].playable_id,'t2');
+    assert.equal(fresh.player_state.status.progress_ms,65000);
+    packet({player_state:{status:frame({active:'phone',track:'t2',stamp:1500,progress:12000}).player_state.status}});
+    assert.equal(client.takeLinkInitialObservation().player_state.status.progress_ms,65000,'ignore an older update from the same source');
+    packet({active_device_id_optional:'browser'});
+    packet({player_state:{status:frame({stamp:3000,progress:40000}).player_state.status}});
+    packet({player_state:{player_queue:frame({stamp:3000}).player_state.player_queue}});
+    assert.equal(client.takeLinkInitialObservation().player_state.status.progress_ms,40000,'status may also precede its queue');
+});

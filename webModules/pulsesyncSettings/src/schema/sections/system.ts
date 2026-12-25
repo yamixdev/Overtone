@@ -128,6 +128,17 @@ export const overtoneLinkSchema = defineSettingsSection({
             ),
         },
         {
+            type: 'toggle',
+            key: 'modSettings.overtoneLink.remoteOnly',
+            defaultValue: true,
+            title: 'Показывать капсулу только при прослушивании на другом устройстве',
+            description: linkText(
+                'После передачи на этот ПК капсула скроется. Выключите, чтобы список устройств был доступен постоянно.',
+                'The capsule hides after playback moves here. Turn this off to keep the device list on screen.',
+            ),
+            disabledWhen: (context) => !context.getBoolean('modSettings.overtoneLink.enabled'),
+        },
+        {
             type: 'note',
             id: 'overtone-link-native',
             text: linkText(

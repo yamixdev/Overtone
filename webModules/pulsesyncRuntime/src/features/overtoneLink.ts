@@ -20,7 +20,7 @@ export function installOvertoneLink() {
     const controller = createOvertoneLinkController();
     let view: ReturnType<typeof createOvertoneLinkView> | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
-    let disposed = false;
+    let disposed = false, remoteOnly = true;
     const registerNative = (source: LinkNativeSource) => disposed ? () => {} : controller.attach(source);
     window.__OVERTONE_LINK_REGISTER_NATIVE__ = registerNative;
 
@@ -42,7 +42,7 @@ export function installOvertoneLink() {
             refresh: () => { controller.refresh(); },
         });
         view?.render(snapshot, {
-            visible,
+            visible, remoteOnly,
             language: document.documentElement.lang || 'ru',
             positionMs: snapshot.track ? linkPosition(snapshot.track) : 0,
         });
@@ -54,7 +54,7 @@ export function installOvertoneLink() {
     };
     const unsubscribe = controller.subscribe(render);
     const stopNative = observeNativePlayer(render);
-    const stopSetting = bindOvertoneLinkSetting(settings, enabled => controller.setEnabled(enabled));
+    const stopSetting = bindOvertoneLinkSetting(settings, enabled => controller.setEnabled(enabled), value => { remoteOnly = value; render(); });
     document.addEventListener('visibilitychange', render);
     document.addEventListener('fullscreenchange', render);
     const dispose = () => {

@@ -84,7 +84,7 @@ test('runtime mounts Link only in the main native player while enabled, hides it
     const {stripTypeScriptTypes}=require('node:module');
     const dom=new JSDOM('<!doctype html><html lang="en"><head></head><body></body></html>',{pretendToBeVisual:true,url:'https://example.invalid/'});
     let callback,nativeCallback,settingCallback,timers=0,commands=0,root={store:{fullscreenPlayer:{isOpened:false},fullscreenVideoPlayer:{isOpened:false}}};
-    const settings={get:async()=>false,onChange(listener){settingCallback=listener;return()=>{settingCallback=null;};}};
+    const settings={get:async key=>key.endsWith('.enabled')?false:undefined,onChange(listener){settingCallback=listener;return()=>{settingCallback=null;};}};
     dom.window.musicDesktop={pulsesync:{settings}};
     const source=fs.readFileSync(path.resolve(__dirname,'../../webModules/pulsesyncRuntime/src/features/overtoneLink.ts'),'utf8');
     const code=stripTypeScriptTypes(source).replace(/^import .*;\s*$/gm,'').replace(/^export /gm,'');
@@ -102,6 +102,12 @@ test('runtime mounts Link only in the main native player while enabled, hides it
     await Promise.resolve();
     assert.equal(dom.window.document.querySelector('[data-overtone-link]'),null);
     settingCallback('modSettings.overtoneLink.enabled',true);
+    const emptyHost=dom.window.document.querySelector('[data-overtone-link]');
+    assert.equal(emptyHost.hidden,true,'the actual installed defaults hide an empty Link');
+    settingCallback('modSettings.overtoneLink.remoteOnly',false);
+    assert.equal(emptyHost.hidden,false);
+    settingCallback('modSettings.overtoneLink.remoteOnly',true);
+    assert.equal(emptyHost.hidden,true);
     nativeCallback({type:'state',ready:true,raw:{active_device_id_optional:'browser',devices:[{info:{device_id:'browser',type:'WEB',title:'Browser'},capabilities:{can_be_player:true}}],player_state:{player_queue:{entity_type:'PLAYLIST',current_playable_index:0,playable_list:[{playable_id:'t1',playable_type:'TRACK',title:'Synth title'}]},status:{paused:false,progress_ms:3000,duration_ms:10000,playback_speed:1}}}});
     const host=dom.window.document.querySelector('[data-overtone-link]');
     assert.equal(host.hidden,false);assert.match(host.textContent,/Synth title/);assert.equal(timers,1);
@@ -155,6 +161,36 @@ test('missing local entry, paused transfers, stale state and pending ownership s
     f.render({...snapshot,canTakeOver:false,transfer:'timeout',activeDeviceId:'local',devices:snapshot.devices.map(d=>({...d,active:d.local}))},'en');
     assert.match(local.textContent,/not confirmed/i);assert.equal(host.dataset.playing,'false');
     f.render({...snapshot,activeDeviceId:null,track:null,devices:[],canTakeOver:false,stale:true},'en');
-    assert.match(host.querySelector('[aria-controls]').textContent,/nothing playing/i);
+    assert.match(host.querySelector('[aria-controls]').textContent,/no active device reported by Ynison/i);
+    f.view.destroy();f.dom.window.close();
+});
+
+test('auto capsule follows browser → this PC → browser, stays quiet at idle, and can be pinned', () => {
+    const f=fixture(),host=f.doc.querySelector('[data-overtone-link]');
+    const show=(state,remoteOnly=true)=>f.view.render(state,{visible:true,language:'ru',positionMs:30000,remoteOnly});
+    const empty={...snapshot,activeDeviceId:null,track:null,devices:snapshot.devices.filter(d=>d.local)};
+    show(empty);assert.equal(host.hidden,true);
+    show(snapshot);assert.equal(host.hidden,false);
+    const trigger=host.querySelector('[aria-controls]');trigger.click();
+    const local={...snapshot,activeDeviceId:'local',devices:snapshot.devices.map(d=>({...d,active:d.local}))};
+    show({...local,transfer:'confirming'});assert.equal(host.hidden,false);
+    show({...local,transfer:'complete'});assert.equal(host.hidden,true);assert.equal(host.querySelector('[role=dialog]').hidden,true);
+    show(snapshot);assert.equal(host.hidden,false);assert.equal(host.querySelector('[aria-controls]'),trigger);
+    show({...snapshot,track:{...snapshot.track,paused:true}});assert.equal(host.hidden,true);
+    show({...snapshot,stale:true});assert.equal(host.hidden,true);
+    show(empty,false);assert.equal(host.hidden,false);
+    show(empty);assert.equal(host.hidden,true);
+    f.view.destroy();f.dom.window.close();
+});
+
+test('pinned Link distinguishes an absent browser from a silent one without blaming the account', () => {
+    const f=fixture(),host=f.doc.querySelector('[data-overtone-link]');
+    const empty={...snapshot,activeDeviceId:null,track:null,canTakeOver:false,
+        devices:snapshot.devices.filter(d=>d.type!=='WEB').map(d=>({...d,active:false}))};
+    f.render(empty);host.querySelector('[aria-controls]').click();
+    assert.match(host.textContent,/Браузер не появился в списке устройств Ynison/);
+    assert.doesNotMatch(host.textContent,/Сейчас ничего не играет/);
+    f.render({...empty,devices:snapshot.devices.map(d=>({...d,active:false}))},'en');
+    assert.match(host.textContent,/Ynison lists the web player but reports no active device/);
     f.view.destroy();f.dom.window.close();
 });

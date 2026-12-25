@@ -324,19 +324,27 @@ type LinkSettings = {
     onChange(listener: (key: string, value: unknown) => void): () => void;
 };
 
-export function bindOvertoneLinkSetting(settings: LinkSettings, setEnabled: (enabled: boolean) => void) {
-    let alive = true, revision = 0;
+export function bindOvertoneLinkSetting(settings: LinkSettings, setEnabled: (enabled: boolean) => void, setRemoteOnly?: (enabled: boolean) => void) {
+    const remoteOnlyKey = 'modSettings.overtoneLink.remoteOnly';
+    let alive = true;
+    const revisions = new Map<string, number>();
+    const apply = (key: string, value: unknown) => {
+        if (key === OVERTONE_LINK_SETTING) setEnabled(value === true);
+        else if (key === remoteOnlyKey) setRemoteOnly?.(value !== false);
+    };
     const unsubscribe = settings.onChange((key, value) => {
-        if (!alive || key !== OVERTONE_LINK_SETTING) return;
-        revision++;
-        setEnabled(value === true);
+        if (!alive || (key !== OVERTONE_LINK_SETTING && key !== remoteOnlyKey)) return;
+        revisions.set(key, (revisions.get(key) ?? 0) + 1);
+        apply(key, value);
     });
-    const requestedRevision = revision;
-    void settings.get(OVERTONE_LINK_SETTING).then(value => {
-        if (alive && revision === requestedRevision) setEnabled(value === true);
-    }).catch(() => {
-        if (alive && revision === requestedRevision) setEnabled(false);
-    });
+    for (const key of setRemoteOnly ? [remoteOnlyKey, OVERTONE_LINK_SETTING] : [OVERTONE_LINK_SETTING]) {
+        const revision = revisions.get(key);
+        void settings.get(key).then(value => {
+            if (alive && revision === revisions.get(key)) apply(key, value);
+        }).catch(() => {
+            if (alive && revision === revisions.get(key)) apply(key, undefined);
+        });
+    }
     return () => {
         alive = false;
         unsubscribe();

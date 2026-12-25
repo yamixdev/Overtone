@@ -1,7 +1,7 @@
 import type { LinkDevice, LinkSnapshot } from './overtoneLinkState';
 
 type Actions = { takeOver(): void; refresh(): void };
-type RenderOptions = { visible: boolean; language: string; positionMs: number };
+type RenderOptions = { visible: boolean; language: string; positionMs: number; remoteOnly?: boolean };
 
 const translations = {
     ru: {
@@ -10,7 +10,9 @@ const translations = {
         unknownDevice: 'Устройство',
         local: 'Этот компьютер',
         track: 'Трек',
-        noTrack: 'Сейчас ничего не играет',
+        noTrack: 'Нет активного устройства в Ynison',
+        missingWeb: 'Браузер не появился в списке устройств Ynison.',
+        idleWeb: 'Веб-плеер есть в списке Ynison, но активное устройство не указано.',
         unavailable: 'Ynison недоступен',
         disconnected: 'Нет соединения',
         waiting: 'Ждём данные плеера',
@@ -54,7 +56,9 @@ const translations = {
         unknownDevice: 'Device',
         local: 'This computer',
         track: 'Track',
-        noTrack: 'Nothing playing',
+        noTrack: 'No active device reported by Ynison',
+        missingWeb: 'Ynison has not listed a web player.',
+        idleWeb: 'Ynison lists the web player but reports no active device.',
         unavailable: 'Ynison unavailable',
         disconnected: 'Not connected',
         waiting: 'Waiting for the player',
@@ -108,9 +112,13 @@ export const overtoneLinkCss = `
     top: calc(var(--ym-spacer-size-xxxl, 2rem) + var(--ym-spacer-size-xxs, .375rem));
     left: 50%; translate: -50% 0; z-index: var(--ym-z-index-popover, 400);
     max-width: calc(100vw - 1rem); pointer-events: none; user-select: none;
+    opacity: 1; transform: translateY(0);
+    transition: opacity 160ms ease, transform 160ms ease, display 160ms allow-discrete;
     color: var(--link-fg); font-size: var(--ym-font-size-label-m, .875rem); line-height: var(--ym-font-line-height-label-m, 1.25rem);
     font-family: var(--ym-font-text, inherit);
 }
+[data-overtone-link][hidden] { opacity: 0; transform: translateY(-.25rem); }
+@starting-style { [data-overtone-link]:not([hidden]) { opacity: 0; transform: translateY(-.25rem); } }
 [data-overtone-link] *, [data-overtone-link] *::before, [data-overtone-link] *::after { box-sizing: border-box; }
 [data-overtone-link][hidden], [data-overtone-link] [hidden] { display: none !important; }
 [data-overtone-link] button {
@@ -200,7 +208,7 @@ export const overtoneLinkCss = `
 .overtone-link-device[data-offline=true] .overtone-link-device-name { color: var(--link-muted); }
 .overtone-link-message { margin: 0 1rem; border-top: 1px solid var(--link-soft); padding: .625rem 0 .75rem; }
 @media (prefers-reduced-motion: reduce) {
-    [data-overtone-link] *, [data-overtone-link] *::before, [data-overtone-link] *::after { animation: none !important; transition: none !important; }
+    [data-overtone-link], [data-overtone-link] *, [data-overtone-link] *::before, [data-overtone-link] *::after { animation: none !important; transition: none !important; }
 }
 `;
 
@@ -600,7 +608,13 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
         render(snapshot: LinkSnapshot, options: RenderOptions) {
             const t = options.language.toLowerCase().startsWith('en') ? translations.en : translations.ru;
 
-            host.hidden = !options.visible || !snapshot.enabled;
+            const { track, devices, canTakeOver, transfer } = snapshot;
+            const active = devices.find((d) => d.active && d.id === snapshot.activeDeviceId);
+            const pending = transfer === 'requesting' || transfer === 'confirming';
+            const playingElsewhere = snapshot.available && snapshot.online && snapshot.ready && !snapshot.stale &&
+                active?.online && !active.local && track && !track.paused;
+            host.hidden = !options.visible || !snapshot.enabled || (options.remoteOnly === true && !playingElsewhere && !pending);
+            host.inert = host.hidden;
 
             if (host.hidden) {
                 if (open) {
@@ -613,10 +627,7 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
                 return;
             }
 
-            const { track, devices, canTakeOver, transfer } = snapshot;
-            const active = devices.find((d) => d.active),
-                here = Boolean(active?.local);
-            const pending = transfer === 'requesting' || transfer === 'confirming';
+            const here = Boolean(active?.local);
             const deviceName = (d?: LinkDevice) =>
                 d?.local ? t.local : d?.title || t.types[d?.type ?? ''] || t.unknownDevice;
             const unconfirmed = here && (transfer === 'timeout' || transfer === 'failed' || transfer === 'changed');
@@ -769,12 +780,15 @@ export function createOvertoneLinkView(doc: Document, actions: Actions) {
                 }
             }
 
+            const discovery = !track && !snapshot.activeDeviceId && !observation
+                ? devices.some((device) => !device.local && device.type === 'WEB' && device.online) ? t.idleWeb : t.missingWeb
+                : '';
             const feedback =
                 transfer !== 'idle'
                     ? t[transfer]
                     : track && !here && !canTakeOver && !observation
                       ? t.unavailableAction
-                      : '';
+                      : discovery;
 
             setText(message, feedback);
             message.hidden = !feedback;

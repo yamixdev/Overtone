@@ -1,4 +1,4 @@
-/* Overtone: legacy native primitive classes (pre-5.133.2 Button, Text and Icon).
+/* Overtone: legacy native primitive classes (pre-5.133.2 Button, Text, Icon and MenuItem).
  * Keep addon-authored controls compatible with native declarations, including states. */
 :is(._contentContainer_2mlxb_2, .JjlbHZ4FaP9EAcR_1DxF) {
     align-items: center;
@@ -2099,7 +2099,7 @@
 ._closeButton_13yf1_30:not(:disabled):focus-visible ._closeButtonIcon_13yf1_30 {
     color: var(--ym-controls-color-primary-text-enabled_variant);
 }
-._icon_1t42m_2 {
+:is(._icon_1t42m_2, .vqAVPWFJlhAOleK_SLk4) {
     margin-inline-end: var(--ym-spacer-size-s);
 }
 ._subMenuArrow_1t42m_6 {
@@ -2115,7 +2115,7 @@
 ._subMenuArrow_disabled_1t42m_16 {
     color: var(--ym-controls-color-primary-text-disabled);
 }
-._menuItem_1t42m_20 {
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM) {
     backdrop-filter: none;
     background-color: transparent;
     border-radius: var(--ym-radius-size-m);
@@ -2125,32 +2125,32 @@
     padding: var(--ym-spacer-size-xs);
     width: 100%;
 }
-._menuItem_1t42m_20:disabled {
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):disabled {
     background-color: transparent;
     color: var(--ym-controls-color-primary-on_default-disabled);
 }
-._menuItem_1t42m_20:not(:disabled):focus,
-._menuItem_1t42m_20:not(:disabled):hover,
-._menuItem_1t42m_20:not(:disabled)[data-nested][data-open] {
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled):focus,
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled):hover,
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled)[data-nested][data-open] {
     background-color: var(--ym-surface-color-primary-enabled-list);
     color: var(--ym-controls-color-primary-text-enabled_variant);
 }
-._menuItem_1t42m_20:not(:disabled):hover ._icon_1t42m_2,
-._menuItem_1t42m_20:not(:disabled):hover ._subMenuArrow_1t42m_6 {
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled):hover :is(._icon_1t42m_2, .vqAVPWFJlhAOleK_SLk4),
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled):hover ._subMenuArrow_1t42m_6 {
     color: var(--ym-controls-color-primary-text-enabled_variant);
 }
-._menuItem_1t42m_20:not(:disabled):focus-visible {
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled):focus-visible {
     background-color: var(--ym-surface-color-primary-enabled-list);
     box-shadow: none;
     color: var(--ym-controls-color-primary-text-enabled_variant);
 }
-._menuItem_1t42m_20:not(:disabled):focus-visible ._icon_1t42m_2 {
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled):focus-visible :is(._icon_1t42m_2, .vqAVPWFJlhAOleK_SLk4) {
     color: var(--ym-controls-color-primary-text-enabled_variant);
 }
-._menuItem_1t42m_20:not(:disabled):focus-visible ._subMenuArrow_1t42m_6 {
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled):focus-visible ._subMenuArrow_1t42m_6 {
     color: var(--ym-controls-color-primary-text-enabled_variant);
 }
-._menuItem_1t42m_20 {
+:is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM) {
     font-family: var(--ym-font-text);
     font-size: var(--ym-font-size-label-m);
     font-style: normal;
@@ -2159,12 +2159,12 @@
     line-height: var(--ym-font-line-height-label-m);
 }
 @media only screen and (max-width: 767.98px) {
-    ._menuItem_1t42m_20 {
+    :is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM) {
         background-color: transparent;
         border-radius: 0;
         padding: var(--ym-spacer-size-s);
     }
-    ._menuItem_1t42m_20:not(:disabled) {
+    :is(._menuItem_1t42m_20, .EiyUV4aCJzpfNzuihfMM):not(:disabled) {
         color: var(--ym-controls-color-primary-text-enabled_variant);
     }
 }

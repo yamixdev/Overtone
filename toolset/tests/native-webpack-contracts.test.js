@@ -98,6 +98,11 @@ function nativeWebpack({ exposeDownload = false, exposeBehavior = false, route =
                     assert.ok(code.includes(marker));
                     code = code.replace(marker, marker + ' __testSampleCover: () => sampleCover,');
                 }
+                if (file.endsWith('/page-d15ba15449cd4ca1.js')) {
+                    const marker = 'r.d(t, { SettingsPage: () => eP });';
+                    assert.ok(code.includes(marker));
+                    code = code.replace(marker, marker + ' r.d(t,{__testSettingsButton:()=>ed,__testSettingsToggle:()=>ex});');
+                }
                 if (file.endsWith('/layout-96e01d0e5659cf99.js')) {
                     const fadeMarker = "99295: (e, t, a) => {\n            'use strict';";
                     assert.ok(code.includes(fadeMarker));
@@ -294,6 +299,67 @@ function nativeProviders(fixture, render, { store, services = new Map(), message
         }),
     });
 }
+
+test('legacy addon settings markup uses the actual native Button/Text/Icon CSS without replacing its action', async () => {
+    const f = nativeWebpack({ route: 'settings.html', exposeBehavior: true });
+    const ui = nativeRender(f);
+    try {
+        const { __testSettingsButton: Button, __testSettingsToggle: Toggle } = f.require(45983);
+        const settingsCss = read('_next/static/css/762cf5945db90e63.css');
+        const commonCss = read('_next/static/css/22c667b0d9a01a95.css');
+        const aliases = new Map();
+        for (const match of commonCss.matchAll(/:is\(\.([\w-]+)((?:, \.[\w-]+)+)\)/g)) {
+            for (const [, old] of match[2].matchAll(/\.([\w-]+)/g)) {
+                if (aliases.has(old)) assert.equal(aliases.get(old), match[1]);
+                aliases.set(old, match[1]);
+            }
+        }
+        // Render both neighbours in the real renderer. Use synthetic text, never the addon's DB or its clear function.
+        ui.root.render(ui.jsx('ul', {
+            'data-test-id': 'SETTINGS_LIST',
+            children: [
+                ui.jsx('li', { children: ui.jsx(Toggle, { title: 'Offline', description: 'Offline description', onChange() {}, isChecked: false }) }, 'before'),
+                ui.jsx('li', { children: ui.jsx(Button, { id: 'native-settings-button', title: 'Fixture title', description: 'Fixture description', onClick() {} }) }, 'after'),
+            ],
+        }));
+        const native = await ui.wait(() => f.window.document.querySelector('#native-settings-button'), 'native settings button missing');
+        const legacy = f.window.document.createElement('button');
+        legacy.type = 'button';
+        legacy.className = 'cpeagBA1_PblpJn8Xgtv UDMYhpDjiAFT3xUx268O dgV08FKVLZKFsucuiryn IlG7b1K0AD7E7AMx6F5p j1jXIVckFgZECecFzZMe qU2apWBO1yyEK0lZ3lPO BbCxxIjBGupN28bq2lSP et24Jf7pT_X9Fvc7TznR SettingsListButtonItem_root__3dtV2 SettingsListButtonItem_important__AcEon';
+        legacy.innerHTML = '<span class="JjlbHZ4FaP9EAcR_1DxF iOlzvyUREgDkthkrx7Sf SettingsListButtonItem_contentContainer__jqoKg"><div class="SettingsListButtonItem_content___Opuo"><div class="_MWOVuZRvUQdXKTMcOPx LezmJlldtbHWqU7l1950 oyQL2RSmoNbNQf3Vc6YI V3WU123oO65AxsprotU9 Vi7Rd0SZWqD17F0872TB SettingsListButtonItem_title__npCza">Fixture title</div><div class="_MWOVuZRvUQdXKTMcOPx SehSa7OyRpC2nzYTVb2Q _3_Mxw7Si7j2g4kWjlpR SettingsListButtonItem_description__g8_Ba">Fixture description</div></div><svg class="J9wTKytjOWG73QMoN5WP RBoEbyJKP5rEtLsXM1ji SettingsListButtonItem_icon__WULZ1 UwnL5AJBMMAp6NwMDdZk" focusable="false" aria-hidden="true"></svg></span>';
+        const row = f.window.document.createElement('li');
+        row.append(legacy);
+        native.closest('li').before(row);
+        const structures = ['', '[class*="SettingsListButtonItem_contentContainer"]', '[class*="SettingsListButtonItem_title"]', '[class*="SettingsListButtonItem_description"]', 'svg'];
+        for (const selector of structures) {
+            const l = selector ? legacy.querySelector(selector) : legacy;
+            const n = selector ? native.querySelector(selector) : native;
+            assert.ok(l && n, selector);
+            for (const name of l.classList) {
+                if (name.startsWith('SettingsListButtonItem_')) {
+                    assert.ok(n.classList.contains(name));
+                    continue;
+                }
+                const alias = aliases.get(name);
+                assert.ok(alias, name + ' legacy primitive not covered');
+                // The old addon used secondary text rather than the native primary variant, both transparent and styled.
+                if (name !== 'UDMYhpDjiAFT3xUx268O') assert.ok(n.classList.contains(alias), name + ' does not match the real native primitive');
+            }
+        }
+        assert.match(commonCss, /:is\(\._root_secondary_text_[\w-]+, \.UDMYhpDjiAFT3xUx268O\)\s*\{\s*background: none;/);
+        assert.match(commonCss, /:is\(\._root_size_xs_[\w-]+, \.UwnL5AJBMMAp6NwMDdZk\)\s*\{\s*height: var\(--ym-icon-size-xs\);\s*width: var\(--ym-icon-size-xs\);/);
+        assert.match(settingsCss, /SettingsListButtonItem_important[\w-]+:focus-visible/);
+        let actions = 0;
+        legacy.addEventListener('click', () => actions++);
+        legacy.click();
+        legacy.disabled = true;
+        legacy.click();
+        assert.equal(actions, 1);
+        assert.equal(legacy.querySelector('svg').getAttribute('aria-hidden'), 'true');
+        row.remove();
+        ui.check();
+    } finally { ui.close(); }
+});
 
 test('the real release-notes observer renders native notes, switches to Overtone and handles an empty native list', async () => {
     const f = nativeWebpack({ exposeBehavior: true });

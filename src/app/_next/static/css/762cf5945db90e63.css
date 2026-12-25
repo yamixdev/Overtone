@@ -101,6 +101,16 @@
 .SettingsListButtonItem_root__3dtV2.SettingsListButtonItem_important__AcEon:hover .SettingsListButtonItem_icon__WULZ1 {
     transform: translateX(var(--ym-spacer-size-xxs));
 }
+/* Older addon rows used the secondary text variant; native settings rows use primary text. */
+.SettingsListButtonItem_root__3dtV2.UDMYhpDjiAFT3xUx268O {
+    color: var(--ym-controls-color-primary-text-enabled);
+}
+
+.SettingsListButtonItem_root__3dtV2.UDMYhpDjiAFT3xUx268O:disabled,
+.SettingsListButtonItem_root__3dtV2.UDMYhpDjiAFT3xUx268O[data-disabled='true'] {
+    color: var(--ym-controls-color-primary-text-disabled);
+}
+
 .SettingsListButtonItem_root__3dtV2.SettingsListButtonItem_important__AcEon:disabled .SettingsListButtonItem_description__g8_Ba,
 .SettingsListButtonItem_root__3dtV2.SettingsListButtonItem_important__AcEon:disabled .SettingsListButtonItem_title__npCza {
     color: inherit;

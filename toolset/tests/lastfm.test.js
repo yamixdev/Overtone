@@ -40,15 +40,24 @@ function fixture({ existingSession, legacySession } = {}) {
 
     const calls = [];
     const lookups = [];
+    const nowPlaying = [];
+    const scrobbles = [];
+    const notices = [];
     const requests = [];
     const settings = { scrobblers: { lastfm: { enable: true, autoLike: true, separatorType: 1 } } };
     const getModSettings = () => settings;
     const { getTrackInfo } = loadMainModule('src/main/lib/scrobble/services/lastfm/utils/trackInfo.js', { '../../../../store.js': { getModSettings } });
     class Api {
-        updateNowPlaying(info) {
+        async updateNowPlaying(info) {
+            nowPlaying.push(info);
+        }
+        getCurrentPlayingTrack() {
             const next = deferred();
-            lookups.push({ info, ...next });
+            lookups.push(next);
             return next.promise;
+        }
+        async scrobble(info) {
+            scrobbles.push(info);
         }
         like(track, artist) {
             return this.sync(true, track, artist);
@@ -70,7 +79,7 @@ function fixture({ existingSession, legacySession } = {}) {
         electron: { session: { defaultSession: { clearStorageData: async () => {}, cookies: { get: async () => [] } } } },
         '../../../../packages/logger/Logger': { Logger },
         '../../../store': { getModSettings },
-        '../../../../events': { sendLastFmUserInfoUpdated() {} },
+        '../../../../events': { sendLastFmUserInfoUpdated(_window, value) { notices.push(value); } },
         'electron-store': { default: Store },
         './utils/trackInfo': { getTrackInfo },
         './api/LastFmApi': { LastFmApi: Api },
@@ -79,11 +88,11 @@ function fixture({ existingSession, legacySession } = {}) {
         'env-paths': { default: () => ({ config: '/legacy' }) },
     });
     const create = () => new LastFmScrobbler('test', 'test', 'https://example.invalid');
-    return { create, calls, lookups, requests, settings, active, legacy };
+    return { create, calls, nowPlaying, scrobbles, notices, lookups, requests, settings, active, legacy };
 }
 
 function authenticated() {
-    return fixture({ existingSession: { key: 'fake-session' } });
+    return fixture({ existingSession: { key: 'fake-session', name: 'fixture-user' } });
 }
 
 test('migrates a legacy Last.fm session once but never resurrects it after logout', async () => {
@@ -107,8 +116,11 @@ test('late lookup for an old track by the same artist cannot overwrite current l
     const f = authenticated();
     const s = f.create();
     s.handleEvent(state('a', true));
+    await flush();
     s.handleEvent(state('b', true));
+    await flush();
     f.lookups[1].resolve(remoteTrack('b', '1'));
+    await flush();
     await flush();
     f.lookups[0].resolve(remoteTrack('a'));
     await flush();
@@ -119,6 +131,7 @@ test('new track with an unlike action is synchronized once, not repeated by dupl
     const f = authenticated();
     const s = f.create();
     s.handleEvent(state('a', false));
+    await flush();
     f.lookups[0].resolve(remoteTrack('a', '1'));
     await flush();
     assert.deepEqual(f.calls, [[false, 'Title a', 'Artist']]);
@@ -135,6 +148,7 @@ test('syncs against the latest local state when lookup responds after a toggle',
     const s = f.create();
     s.handleEvent(state('a', true));
     s.handleEvent(state('a', false));
+    await flush();
     f.lookups[0].resolve(remoteTrack('a', '0'));
     await flush();
     assert.deepEqual(f.calls, []);
@@ -144,6 +158,7 @@ test('serializes toggles and coalesces duplicates while a like is in flight', as
     const f = authenticated();
     const s = f.create();
     s.handleEvent(state('a', true));
+    await flush();
     f.lookups[0].resolve(remoteTrack('a'));
     await flush();
     s.handleEvent(state('a', true));
@@ -164,9 +179,11 @@ test('does not use a remote track when either title or artist differs, or the lo
     const f = authenticated();
     const s = f.create();
     s.handleEvent(state('a', true));
+    await flush();
     f.lookups[0].resolve(remoteTrack('other'));
     await flush();
     s.handleEvent(state('b', undefined));
+    await flush();
     f.lookups[1].resolve(remoteTrack('b', '1'));
     await flush();
     assert.deepEqual(f.calls, []);
@@ -178,7 +195,9 @@ test('an initially paused track is looked up when it starts playing', async () =
     s.handleEvent(state('a', true, false));
     assert.equal(f.lookups.length, 0);
     s.handleEvent(state('a', true));
+    await flush();
     assert.equal(f.lookups.length, 1);
+    await flush();
     f.lookups[0].resolve(remoteTrack('a', '0'));
     await flush();
     assert.deepEqual(f.calls, [[true, 'Title a', 'Artist']]);
@@ -189,7 +208,9 @@ test('logout discards an outstanding lookup', async () => {
     const f = authenticated();
     const s = f.create();
     s.handleEvent(state('a', true));
+    await flush();
     await s.logout();
+    await flush();
     f.lookups[0].resolve(remoteTrack('a'));
     await flush();
     assert.deepEqual(f.calls, []);
@@ -213,9 +234,11 @@ test('a completed old-track write does not mark the new track as loved', async (
     const f = authenticated();
     const s = f.create();
     s.handleEvent(state('a', true));
+    await flush();
     f.lookups[0].resolve(remoteTrack('a'));
     await flush();
     s.handleEvent(state('b', true));
+    await flush();
     f.lookups[1].resolve(remoteTrack('b'));
     await flush();
     f.requests[0].resolve();
@@ -231,6 +254,7 @@ test('failed like writes do not mark success, cause unhandled rejection, or crea
     const f = authenticated();
     const s = f.create();
     s.handleEvent(state('a', true));
+    await flush();
     f.lookups[0].resolve(remoteTrack('a'));
     await flush();
     f.requests[0].reject(new Error('offline'));
@@ -239,4 +263,88 @@ test('failed like writes do not mark success, cause unhandled rejection, or crea
     s.handleEvent(state('a', true));
     assert.equal(f.calls.length, 2);
     f.requests[1].resolve();
+});
+
+test('ordinary Last.fm login status and now-playing do not require paid profile or track reads', async () => {
+    const f = authenticated();
+    f.settings.scrobblers.lastfm.autoLike = false;
+    const s = f.create();
+    assert.equal(s.getUserInfo().user.name, 'fixture-user');
+    s.handleEvent(state('a', true));
+    await flush();
+    for (let i = 0; i < 3; i++) s.handleEvent(state('a', true));
+    assert.equal(f.nowPlaying.length, 1);
+    assert.equal(f.lookups.length, 0);
+    await s.sendScrobble(state('a', true).track);
+    assert.equal(f.scrobbles.length, 1);
+});
+
+test('denied optional track lookup stops repeated paid calls but new tracks still scrobble', async () => {
+    const f = authenticated();
+    const s = f.create();
+    s.handleEvent(state('a', true));
+    await flush();
+    f.lookups[0].reject(Object.assign(new Error('Forbidden'), { status: 403 }));
+    await flush();
+    assert.equal(s.getUserInfo().likeAccess, 'restricted');
+    for (let i = 0; i < 4; i++) s.handleEvent(state('a', true));
+    s.handleEvent(state('b', false));
+    await flush();
+    assert.equal(f.nowPlaying.length, 2);
+    assert.equal(f.lookups.length, 1);
+    await s.sendScrobble(state('b', false).track);
+    assert.equal(f.scrobbles.length, 1);
+});
+
+test('denied love or unlove never marks success or interrupts normal scrobbling', async () => {
+    const f = authenticated();
+    const s = f.create();
+    s.handleEvent(state('a', true));
+    await flush();
+    f.lookups[0].resolve(remoteTrack('a'));
+    await flush();
+    f.requests[0].reject(Object.assign(new Error('Method requires Pro access'), { status: 403 }));
+    await flush();
+    assert.equal(s.getUserInfo().likeAccess, 'restricted');
+    s.handleEvent(state('a', true));
+    assert.equal(f.calls.length, 1);
+    await s.sendScrobble(state('a', true).track);
+    assert.equal(f.scrobbles.length, 1);
+});
+
+test('invalid Last.fm session cannot be persisted as a successful login', async () => {
+    const f = fixture();
+    const s = f.create();
+    s.api.getSession = async () => ({ key: '' });
+    await assert.rejects(() => s.fetchAndStoreSession('fixture-token'), /session/i);
+    assert.equal(s.isLoggedIn(), false);
+});
+
+test('Last.fm API now-playing invokes only the permitted method, not a paid read', async () => {
+    const { LastFmApi } = loadMainModule('src/main/lib/scrobble/services/lastfm/api/LastFmApi.js', {
+        electron: {},
+        '../utils/signature': {},
+        '../../../../../packages/logger/Logger': { Logger },
+    });
+    const api = new LastFmApi('test', 'test', 'https://example.invalid', () => ({ key: 'test', name: 'fixture' }));
+    const methods = [];
+    api.request = async (method) => {
+        methods.push(method);
+        return { nowplaying: { ignoredMessage: { code: '0' } } };
+    };
+    await api.updateNowPlaying({ track: 'Synthetic title', artist: 'Synthetic artist' });
+    assert.deepEqual(methods, ['track.updateNowPlaying']);
+});
+
+test('API restriction errors keep their status and error code without requiring a profile read', async () => {
+    const { LastFmApi } = loadMainModule('src/main/lib/scrobble/services/lastfm/api/LastFmApi.js', {
+        electron: {},
+        '../utils/signature': {},
+        '../../../../../packages/logger/Logger': { Logger },
+    });
+    const api = new LastFmApi('test', 'test', 'https://example.invalid', () => ({ key: 'test', name: 'fixture' }));
+    await assert.rejects(() => api.handleResponse({ ok: false, status: 403, statusText: 'Forbidden', text: async () => '{"error":29,"message":"Pro required"}' }),
+        (error) => error.status === 403 && error.code === 29);
+    await assert.rejects(() => api.handleResponse({ ok: true, status: 200, text: async () => '{"error":29,"message":"Pro required"}' }),
+        (error) => error.status === 200 && error.code === 29);
 });

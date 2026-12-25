@@ -12,6 +12,11 @@ const scrobblerTypeEnum_1 = require('../../constants/scrobblerTypeEnum');
 const node_path_1 = require('node:path');
 const node_fs_1 = require('node:fs');
 const env_paths_1 = require('env-paths');
+
+// Last.fm requires access granted to the API key owner for optional profile/track/like methods.
+function isRestrictedOptionalMethod(error) {
+    return error?.status === 403 || /\bpro\b|(?:method|api key).*(?:not allowed|not available|restricted|not authorized)|(?:requires|need).*subscription/i.test(error?.message ?? '');
+}
 class LastFmScrobbler {
     /* #endregion */
     constructor(apiKey, sharedSecret, baseUrl) {
@@ -32,6 +37,11 @@ class LastFmScrobbler {
         this.currentPlayingState = null;
         this.trackRevision = 0;
         this.nowPlayingRequested = false;
+        this.nowPlayingCompleted = false;
+        this.likeLookupInFlight = null;
+        this.nextLikeLookupAt = 0;
+        this.likeAccess = 'unknown';
+        this.lastAutoLikeEnabled = undefined;
         this.likeSyncInFlight = null;
         this.API_KEY = apiKey;
         this.api = new LastFmApi_1.LastFmApi(this.API_KEY, sharedSecret, baseUrl, () => this.getStoredSession());
@@ -75,19 +85,28 @@ class LastFmScrobbler {
         }
     }
     isEnabled() {
-        let isLastFmEnabled = store_js_1.getModSettings()?.scrobblers?.lastfm.enable;
+        let isLastFmEnabled = store_js_1.getModSettings()?.scrobblers?.lastfm?.enable;
         return this.isLoggedIn() && isLastFmEnabled;
     }
     isLoggedIn() {
         const session = this.store.get(this.SESSION_STORE_KEY);
         return !!session && !!session.key;
     }
+    getUserInfo() {
+        const session = this.store.get(this.SESSION_STORE_KEY);
+        return session?.key ? { user: { name: session.name || 'Last.fm' }, likeAccess: this.likeAccess } : undefined;
+    }
+    setLikeAccess(status) {
+        if (this.likeAccess === status) return;
+        this.likeAccess = status;
+        events_js_1.sendLastFmUserInfoUpdated(undefined, this.getUserInfo());
+    }
     async login() {
         await this.api.configureSystemProxy();
 
         const token = await this.api.getToken();
 
-        return await new Promise((resolve) => {
+        return await new Promise((resolve, reject) => {
             const childWindow = new electron_1.BrowserWindow({
                 resizable: false,
                 maximizable: false,
@@ -112,18 +131,31 @@ class LastFmScrobbler {
                 },
             });
 
-            childWindow.loadURL(`https://www.last.fm/api/auth/?api_key=${this.API_KEY}&token=${token}`);
-
-            childWindow.on('closed', async () => {
-                await this.fetchAndStoreSession(token);
-                events_js_1.sendLastFmUserInfoUpdated(undefined, await this.api.getUserInfo());
-                resolve(undefined);
+            let finished = false;
+            childWindow.once('closed', async () => {
+                if (finished) return;
+                finished = true;
+                try {
+                    await this.fetchAndStoreSession(token);
+                    events_js_1.sendLastFmUserInfoUpdated(undefined, this.getUserInfo());
+                    resolve(undefined);
+                } catch (error) {
+                    reject(error);
+                }
+            });
+            childWindow.loadURL(`https://www.last.fm/api/auth/?api_key=${this.API_KEY}&token=${token}`).catch((error) => {
+                if (finished) return;
+                finished = true;
+                if (!childWindow.isDestroyed()) childWindow.close();
+                reject(error);
             });
         });
     }
     async logout() {
         this.store.set(this.SESSION_MIGRATED_KEY, true);
         this.store.delete(this.SESSION_STORE_KEY);
+        this.likeAccess = 'unknown';
+        this.lastAutoLikeEnabled = undefined;
         this.resetTrackState();
         const session = electron_1.session;
         await session.defaultSession.clearStorageData({ origin: 'https://www.last.fm' });
@@ -139,7 +171,13 @@ class LastFmScrobbler {
         events_js_1.sendLastFmUserInfoUpdated(undefined, undefined);
     }
     handleEvent(playingState) {
-        if (!this.isLoggedIn() || !playingState?.track) return;
+        if (!this.isEnabled() || !playingState?.track) return;
+        const autoLikeEnabled = Boolean(store_js_1.getModSettings()?.scrobblers?.lastfm?.autoLike);
+        if (autoLikeEnabled && this.lastAutoLikeEnabled === false && this.likeAccess === 'restricted') {
+            this.setLikeAccess('unknown');
+            this.nextLikeLookupAt = 0;
+        }
+        this.lastAutoLikeEnabled = autoLikeEnabled;
         this.currentPlayingState = playingState;
         if (this.isTrackChanged(playingState.track)) {
             this.handleTrackChange(playingState);
@@ -149,6 +187,7 @@ class LastFmScrobbler {
         if (playingState.isPlaying && !this.nowPlayingRequested) {
             this.requestNowPlaying(playingState.track);
         }
+        this.maybeLookupLikeState();
         this.handleLikeState();
     }
     resetTrackState() {
@@ -159,6 +198,9 @@ class LastFmScrobbler {
         this.currentPlayingState = null;
         this.nowPlayingLastFmTrack = null;
         this.nowPlayingRequested = false;
+        this.nowPlayingCompleted = false;
+        this.likeLookupInFlight = null;
+        this.nextLikeLookupAt = 0;
         this.likeSyncInFlight = null;
     }
     isTrackChanged(newTrack) {
@@ -172,23 +214,59 @@ class LastFmScrobbler {
         ++this.trackRevision;
         this.nowPlayingLastFmTrack = null;
         this.nowPlayingRequested = false;
+        this.nowPlayingCompleted = false;
+        this.likeLookupInFlight = null;
+        this.nextLikeLookupAt = 0;
         if (playingState.isPlaying) this.startTrackPlayback();
     }
     requestNowPlaying(track) {
         const revision = this.trackRevision;
         this.nowPlayingRequested = true;
-        this.updateNowPlaying(track).then((remoteTrack) => {
+        void this.updateNowPlaying(track).then((success) => {
             if (revision !== this.trackRevision || !this.isLoggedIn()) return;
-            if (!remoteTrack || !this.checkIfTrackStatesSynced(track, remoteTrack)) {
+            if (!success) {
                 this.nowPlayingRequested = false;
                 return;
             }
-            this.nowPlayingLastFmTrack = remoteTrack;
-            this.handleLikeState();
+            this.nowPlayingCompleted = true;
+            this.maybeLookupLikeState();
         });
     }
+    maybeLookupLikeState() {
+        if (!this.nowPlayingCompleted || !this.currentPlayingState?.isPlaying || !this.lastAutoLikeEnabled ||
+            this.likeAccess === 'restricted' || this.nowPlayingLastFmTrack || this.likeLookupInFlight || Date.now() < this.nextLikeLookupAt) return;
+        const revision = this.trackRevision;
+        const track = this.currentTrack;
+        const request = {};
+        this.likeLookupInFlight = request;
+        void (async () => {
+            try {
+                const remote = await this.api.getCurrentPlayingTrack();
+                if (revision !== this.trackRevision || this.likeLookupInFlight !== request || !this.isLoggedIn()) return;
+                if (!remote || !this.checkIfTrackStatesSynced(track, remote)) {
+                    // The service may still be updating its recent-track view.
+                    this.nextLikeLookupAt = Date.now() + 5000;
+                    return;
+                }
+                this.nowPlayingLastFmTrack = remote;
+                this.setLikeAccess('available');
+                this.handleLikeState();
+            } catch (error) {
+                if (revision !== this.trackRevision || this.likeLookupInFlight !== request || !this.isLoggedIn()) return;
+                if (isRestrictedOptionalMethod(error)) {
+                    this.setLikeAccess('restricted');
+                    this.logger.info('Optional Last.fm like access is restricted; normal scrobbling remains available.');
+                } else {
+                    this.nextLikeLookupAt = Date.now() + 5000;
+                    this.logger.warn('Failed to check optional Last.fm like state', error);
+                }
+            } finally {
+                if (this.likeLookupInFlight === request) this.likeLookupInFlight = null;
+            }
+        })();
+    }
     handleLikeState() {
-        if (!this.isEnabled() || !store_js_1.getModSettings()?.scrobblers?.lastfm?.autoLike || this.likeSyncInFlight) return;
+        if (!this.isEnabled() || !store_js_1.getModSettings()?.scrobblers?.lastfm?.autoLike || this.likeAccess === 'restricted' || this.likeSyncInFlight) return;
         const remote = this.nowPlayingLastFmTrack;
         const playingState = this.currentPlayingState;
         const isLiked = playingState?.actionsStore?.isLiked;
@@ -225,7 +303,12 @@ class LastFmScrobbler {
             this.logger.debug(isLiked ? 'Track liked on Last.fm' : 'Track unliked on Last.fm');
             succeeded = true;
         } catch (error) {
-            this.logger.warn('Failed to sync Last.fm like state', error);
+            if (this.likeSyncInFlight === request && isRestrictedOptionalMethod(error)) {
+                this.setLikeAccess('restricted');
+                this.logger.info('Optional Last.fm love/unlove access is restricted; normal scrobbling remains available.');
+            } else {
+                this.logger.warn('Failed to sync Last.fm like state', error);
+            }
         } finally {
             if (this.likeSyncInFlight === request) {
                 this.likeSyncInFlight = null;
@@ -297,9 +380,11 @@ class LastFmScrobbler {
     async updateNowPlaying(track) {
         this.logger.info('Updating now playing: ', track.title);
         try {
-            return await this.api.updateNowPlaying((0, trackInfo_1.getTrackInfo)(track));
+            await this.api.updateNowPlaying((0, trackInfo_1.getTrackInfo)(track));
+            return true;
         } catch (error) {
             this.logger.error(`Failed to update now playing for track: "${track.title}":`, error);
+            return false;
         }
     }
     async sendScrobble(track) {
@@ -308,20 +393,19 @@ class LastFmScrobbler {
             await this.api.scrobble((0, trackInfo_1.getTrackInfo)(track));
         } catch (error) {
             this.logger.error(`Failed to send scrobble for track: "${track.title}":`, error);
-        } finally {
-            events_js_1.sendLastFmUserInfoUpdated(undefined, await this.api.getUserInfo());
         }
     }
     async fetchAndStoreSession(token) {
-        try {
-            const session = await this.api.getSession(token);
-            this.store.set(this.SESSION_MIGRATED_KEY, true);
-            this.store.set(this.SESSION_STORE_KEY, session);
-            this.resetTrackState();
-            this.logger.info('Session fetched and stored');
-        } catch (error) {
-            this.logger.error('Failed to get and store session', error);
+        const session = await this.api.getSession(token);
+        if (typeof session?.key !== 'string' || !session.key || typeof session.name !== 'string' || !session.name) {
+            throw new Error('Invalid Last.fm session');
         }
+        this.store.set(this.SESSION_MIGRATED_KEY, true);
+        this.store.set(this.SESSION_STORE_KEY, session);
+        this.likeAccess = 'unknown';
+        this.lastAutoLikeEnabled = undefined;
+        this.resetTrackState();
+        this.logger.info('Session fetched and stored');
     }
     getStoredSession() {
         const session = this.store.get(this.SESSION_STORE_KEY);

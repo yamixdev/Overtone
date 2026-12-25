@@ -96,8 +96,6 @@ let downloadQueue = Promise.resolve();
 let isGlobalShortcutsRecordingActive = false;
 exports.isRecordingGlobalShortcut = () => isGlobalShortcutsRecordingActive;
 let toastOperationNonce = 0;
-let isLastFmStartupAuthProbeHandled = false;
-let pendingLastFmStartupAuthErrorToast = false;
 let unsubscribePulseSyncValidationConnectionError = null;
 let unsubscribeYaspAudioFormatChanged = null;
 let unsubscribeWasapiExclusiveOutputStateChanged = null;
@@ -645,26 +643,7 @@ const handleApplicationEvents = (window) => {
         await getLastFmScrobbler().logout();
     });
 
-    ipcRegistry.handle('scrobble-lastfm-get-user', () => {
-        const lastFmScrobbler = getLastFmScrobbler();
-        const isStartupAuthProbe = !isLastFmStartupAuthProbeHandled;
-        const hasStoredSession = lastFmScrobbler.isLoggedIn();
-        isLastFmStartupAuthProbeHandled = true;
-
-        return lastFmScrobbler.api.getUserInfo().catch((error) => {
-            if (!isStartupAuthProbe || !hasStoredSession || error?.status !== 403) {
-                throw error;
-            }
-
-            if (isApplicationInitFinished) {
-                sendBasicToastCreate(window, 'lastFmStartupAuthError', 'Не удалось авторизоваться в LastFM. Подробнее на странице настроек скробблинга', 'Ясно');
-            } else {
-                pendingLastFmStartupAuthErrorToast = true;
-            }
-
-            return undefined;
-        });
-    });
+    ipcRegistry.handle('scrobble-lastfm-get-user', () => getLastFmScrobbler().getUserInfo());
     ipcRegistry.handle('scrobble-lastfm-get-current-playing-track', (event, user) => {
         return scrobbleManager_js_1.scrobblerManager.getScrobblerByType('Last.fm').api.getCurrentPlayingTrack(user);
     });
@@ -993,10 +972,6 @@ const handleApplicationEvents = (window) => {
             );
         }
 
-        if (pendingLastFmStartupAuthErrorToast) {
-            pendingLastFmStartupAuthErrorToast = false;
-            sendBasicToastCreate(window, 'lastFmStartupAuthError', 'Не удалось авторизоваться в LastFM. Подробнее на странице настроек скробблинга', 'Ясно');
-        }
     });
     ipcRegistry.on(IpcChannel.APPLICATION_THEME, (event, theme) => {
         eventsLogger.info('Event received', IpcChannel.APPLICATION_THEME);

@@ -16,6 +16,7 @@ type LastFmUser = {
     image?: LastFmImage[];
     name?: string;
     playcount?: number | string;
+    likeAccess?: 'unknown' | 'available' | 'restricted';
 };
 
 const LASTFM_PREFIX = 'modSettings.scrobblers.lastfm.';
@@ -31,7 +32,11 @@ function normalizeUserInfo(value: unknown): LastFmUser | null {
         return null;
     }
 
-    return candidate as LastFmUser;
+    const likeAccess = 'likeAccess' in value ? value.likeAccess : undefined;
+    return {
+        ...(candidate as LastFmUser),
+        likeAccess: likeAccess === 'restricted' || likeAccess === 'available' ? likeAccess : 'unknown',
+    };
 }
 
 function getAvatarUrl(userInfo: LastFmUser | null) {
@@ -186,7 +191,9 @@ export function LastFmSettings({ api }: { api: ModSettingsApi | undefined }) {
             type: 'toggle',
             props: {
                 title: 'Синхронизировать лайки',
-                description: 'Автоматически лайкает/анлайкает треки в LastFM',
+                description: userInfo?.likeAccess === 'restricted'
+                    ? 'Синхронизация лайков недоступна для текущего API-ключа. Скробблинг продолжает работать. Для повторной проверки выключите и включите настройку.'
+                    : 'Лайки и анлайки требуют разрешения Last.fm Pro для владельца API-ключа. Обычный скробблинг от них не зависит.',
                 checked: autoLike.value,
                 disabled: !hasUser || !enabled.value || autoLike.isLoading,
                 onChange: (value) => void autoLike.update(value),

@@ -145,7 +145,6 @@ class LastFmApi {
         const result = await this.request('track.updateNowPlaying', trackInfo);
         this.handleScrobbleResult(result.nowplaying);
 
-        return await this.getCurrentPlayingTrack();
     }
 
     /**
@@ -173,10 +172,12 @@ class LastFmApi {
      * @param result The result to handle
      * @throws Error if track was ignored
      */
-    handleScrobbleResult({ ignoredMessage }) {
+    handleScrobbleResult(result) {
+        if (!result || !result.ignoredMessage) throw new Error('Invalid Last.fm scrobble response');
+        const { ignoredMessage } = result;
         const warningMessages = [];
 
-        if (ignoredMessage?.code !== '0') {
+        if (String(ignoredMessage.code) !== '0') {
             warningMessages.push(`Track was ignored by Last.fm with code: ${ignoredMessage.code}`);
 
             if (ignoredMessage['#text']) {
@@ -322,27 +323,26 @@ class LastFmApi {
             throw e;
         });
 
-        this.logger.debug(`Response: "${text}"`);
-
-        if (response.status === 403) {
-            const error = new Error(response.statusText || 'Forbidden');
-            error.status = response.status;
-            throw error;
-        }
+        this.logger.debug(`Last.fm response status: ${response.status}`);
 
         let result;
-
         try {
             result = JSON.parse(text);
-        } catch (e) {
-            this.logger.error('Failed to parse response:', text);
-            throw e;
+        } catch {
+            if (!response.ok) {
+                const error = new Error(response.statusText || 'Last.fm request failed');
+                error.status = response.status;
+                throw error;
+            }
+            throw new Error('Invalid Last.fm response');
         }
 
-        if (this.isApiError(result)) {
-            this.logger.error(`Received API error.`, `For more information, see https://www.last.fm/api/errorcodes.`, result);
-
-            throw new Error(result.message);
+        if (this.isApiError(result) || !response.ok) {
+            const error = new Error(result?.message || response.statusText || 'Last.fm request failed');
+            error.status = response.status;
+            error.code = result?.error;
+            this.logger.warn('Last.fm API error', { status: error.status, code: error.code, message: error.message });
+            throw error;
         }
 
         return result;

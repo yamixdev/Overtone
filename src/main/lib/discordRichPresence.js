@@ -478,6 +478,39 @@ function getPlaybackTimestamps(playingState, isGenerative) {
     return { startTimestamp, endTimestamp };
 }
 
+function normalizeArtworkUri(value) {
+    if (typeof value !== 'string') return undefined;
+    let candidate = value.trim().replace(/%%|%25%25/gi, '400x400');
+    if (!candidate || /[\s\\]/.test(candidate) || candidate.startsWith('///')) return undefined;
+    if (candidate.startsWith('//')) candidate = 'https:' + candidate;
+    else if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate)) candidate = 'https://' + candidate;
+    try {
+        const uri = new URL(candidate);
+        if (!['https:', 'http:'].includes(uri.protocol) || uri.username || uri.password || !uri.hostname.includes('.')) return undefined;
+        return uri.href;
+    } catch (error) {
+        return undefined;
+    }
+}
+
+function getArtwork(track) {
+    if (!track) return undefined;
+    const generative = String(track.id ?? '').startsWith('generative');
+    const candidates = generative ? [track.imageUrl, track.coverUri] : [track.coverUri, track.imageUrl];
+    const album = track.albums?.[0] ?? track.mainAlbum;
+    candidates.push(album?.coverUri, album?.imageUrl);
+    for (const candidate of candidates) {
+        const artwork = normalizeArtworkUri(candidate);
+        if (artwork) return artwork;
+    }
+    return undefined;
+}
+
+function sameArtworkIdentity(previous, current) {
+    const albumId = (track) => String(track?.albums?.[0]?.id ?? track?.mainAlbum?.id ?? '');
+    return previous?.id != null && current?.id != null && String(previous.id) === String(current.id) && albumId(previous) === albumId(current);
+}
+
 function buildActivityObject(playingState, rpcSettings) {
     const isGenerative = String(playingState.track.id ?? '').startsWith('generative');
 
@@ -495,15 +528,7 @@ function buildActivityObject(playingState, rpcSettings) {
         album = undefined;
     }
 
-    let albumArt = undefined;
-
-    if (playingState.track?.coverUri) {
-        albumArt = `https://${playingState.track.coverUri}`.replace('%%', '400x400');
-    }
-
-    if (playingState.track?.imageUrl) {
-        albumArt = `https://${playingState.track.imageUrl}`.replace('%%', '400x400');
-    }
+    const albumArt = playingState.rpcArtwork;
 
     const shareTrackPath = new convertableLink(
         playingState.track.albums?.[0]?.id && playingState.track.id ? `album/${playingState.track.albums?.[0]?.id}/track/${playingState.track.id}` : undefined,
@@ -568,8 +593,12 @@ function buildActivityObject(playingState, rpcSettings) {
 
 const discordRichPresence = (playingState, { remote = false, seeked = false } = {}) => {
     if (!remote && lastPlayingStateIsRemote && settings().fromYnison && !hasActivePlayback(playingState)) return;
+    const rpcArtwork = getArtwork(playingState.track) ?? (
+        hasActivePlayback(playingState) && lastPlayingState && hasActivePlayback(lastPlayingState) &&
+        sameArtworkIdentity(lastPlayingState.track, playingState.track) ? lastPlayingState.rpcArtwork : undefined
+    );
     lastPlayingStateIsRemote = remote;
-    lastPlayingState = { ...playingState, progressSampledAt: playingState.progressSampledAt || Date.now() };
+    lastPlayingState = { ...playingState, rpcArtwork, progressSampledAt: playingState.progressSampledAt || Date.now() };
     sendCurrentActivity({ exactTimestamps: seeked });
 };
 

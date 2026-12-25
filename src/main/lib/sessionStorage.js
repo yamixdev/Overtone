@@ -11,6 +11,21 @@ const logger = new Logger('SessionStorage');
 const PROFILE_FILES = new Set(['config.json', '.updaterId', 'logs', 'metrics-state.json']);
 const RUNTIME_FILES = new Set(['SingletonCookie', 'SingletonSocket', 'SingletonLock', 'DevToolsActivePort', 'lockfile']);
 const MIGRATION_PREFIX = '.pulsesync-session-migration-';
+const CACHE_DIRECTORIES = new Set([
+    'Cache',
+    'Code Cache',
+    'GPUCache',
+    'Media Cache',
+    'DawnGraphiteCache',
+    'DawnWebGPUCache',
+    'GrShaderCache',
+    'ShaderCache',
+    'CacheStorage',
+    'Service Worker',
+    'IndexedDB',
+    'File System',
+    'blob_storage',
+]);
 
 function getSessionEntries(directory) {
     return fs.readdirSync(directory).filter((name) => !PROFILE_FILES.has(name) && !RUNTIME_FILES.has(name) && !name.startsWith(MIGRATION_PREFIX));
@@ -30,6 +45,69 @@ function getStoragePath(directory) {
 function isNestedPath(parent, child) {
     const relative = path.relative(parent, child);
     return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+// Compare regular files in bounded chunks; never follow links or remove a cache tree we cannot verify.
+function sameRegularTree(first, second) {
+    const a = fs.lstatSync(first);
+    const b = fs.lstatSync(second);
+    if (a.isSymbolicLink() || b.isSymbolicLink()) return null;
+
+    if (a.isDirectory() && b.isDirectory()) {
+        const namesA = fs.readdirSync(first).sort();
+        const namesB = fs.readdirSync(second).sort();
+        if (namesA.some((name) => RUNTIME_FILES.has(name)) || namesB.some((name) => RUNTIME_FILES.has(name))) return null;
+        if (namesA.length !== namesB.length || namesA.some((name, index) => name !== namesB[index])) return false;
+        let result = true;
+        for (const name of namesA) {
+            const match = sameRegularTree(path.join(first, name), path.join(second, name));
+            if (match === false) return false;
+            if (match === null) result = null;
+        }
+        return result;
+    }
+
+    if (!a.isFile() || !b.isFile()) return null;
+    if (a.size !== b.size) return false;
+    const bufferA = Buffer.allocUnsafe(Math.min(a.size, 1024 * 1024));
+    const bufferB = Buffer.allocUnsafe(bufferA.length);
+    const fdA = fs.openSync(first, 'r');
+    try {
+        const fdB = fs.openSync(second, 'r');
+        try {
+            let position = 0;
+            while (position < a.size) {
+                const length = Math.min(bufferA.length, a.size - position);
+                if (fs.readSync(fdA, bufferA, 0, length, position) !== length || fs.readSync(fdB, bufferB, 0, length, position) !== length) return false;
+                if (!bufferA.subarray(0, length).equals(bufferB.subarray(0, length))) return false;
+                position += length;
+            }
+            return fs.fstatSync(fdA).mtimeMs === a.mtimeMs && fs.fstatSync(fdB).mtimeMs === b.mtimeMs;
+        } finally {
+            fs.closeSync(fdB);
+        }
+    } finally {
+        fs.closeSync(fdA);
+    }
+}
+
+function removeVerifiedCaches(source, destination) {
+    for (const name of CACHE_DIRECTORIES) {
+        const previous = path.join(source, name);
+        const installed = path.join(destination, name);
+        try {
+            if (!fs.existsSync(previous) || !fs.existsSync(installed)) continue;
+            if (!fs.lstatSync(previous).isDirectory() || !fs.lstatSync(installed).isDirectory()) continue;
+            if (path.relative(previous, fs.realpathSync(previous)) !== '' || path.relative(installed, fs.realpathSync(installed)) !== '') continue;
+            if (sameRegularTree(previous, installed) !== true) continue;
+
+            // Both paths are children of the known session storage roots and have identical, regular contents.
+            fs.rmSync(previous, { recursive: true, force: true });
+            logger.info('Removed verified duplicate cache', previous);
+        } catch (error) {
+            logger.warn('Could not remove duplicate cache; leaving recovery data', previous, error);
+        }
+    }
 }
 
 function activateStorage(directory) {
@@ -52,6 +130,7 @@ function migrateStorage(source, destination) {
     const backedUp = [];
     const installed = [];
     let keepWorkingDirectory = false;
+    let committed = false;
 
     try {
         fs.mkdirSync(stagedDirectory);
@@ -68,6 +147,9 @@ function migrateStorage(source, destination) {
                     return stat.isFile() || stat.isDirectory() || stat.isSymbolicLink();
                 },
             });
+            if (CACHE_DIRECTORIES.has(name) && sameRegularTree(path.join(source, name), path.join(stagedDirectory, name)) === false) {
+                throw new Error(`Session cache copy failed verification: ${name}`);
+            }
         }
 
         for (const name of getSessionEntries(destination)) {
@@ -79,8 +161,7 @@ function migrateStorage(source, destination) {
             installed.push(name);
         }
         activateStorage(destination);
-        keepWorkingDirectory = backedUp.length > 0;
-        logger.info('Session storage migration completed', { source, destination, backup: keepWorkingDirectory ? backupDirectory : null });
+        committed = true;
     } catch (error) {
         try {
             for (const name of installed.reverse()) {
@@ -95,6 +176,18 @@ function migrateStorage(source, destination) {
         }
         throw error;
     } finally {
+        if (committed) {
+            // Cleanup cannot undo a profile that has already been activated. Keep differing or unverifiable data for recovery.
+            removeVerifiedCaches(source, destination);
+            removeVerifiedCaches(backupDirectory, destination);
+            try {
+                keepWorkingDirectory = fs.readdirSync(backupDirectory).length > 0;
+            } catch (error) {
+                keepWorkingDirectory = true;
+                logger.warn('Could not inspect migration backup', backupDirectory, error);
+            }
+            logger.info('Session storage migration completed', { source, destination, backup: keepWorkingDirectory ? backupDirectory : null });
+        }
         if (!keepWorkingDirectory) {
             try {
                 fs.rmSync(workingDirectory, { recursive: true, force: true });
@@ -112,14 +205,15 @@ function initSessionStoragePath() {
     try {
         const savedPath = store.get(StoreKeys.SESSION_STORAGE_PATH);
         const hasSavedPath = typeof savedPath === 'string' && savedPath.length > 0;
+        let savedPathUnavailable = false;
         if (hasSavedPath) {
             try {
                 const savedStoragePath = getStoragePath(savedPath);
                 app.setPath('sessionData', savedStoragePath);
                 activePath = savedStoragePath;
             } catch (error) {
-                logger.warn('Previous session storage is unavailable; using the default profile', savedPath, error);
-                return;
+                logger.warn('Previous session storage is unavailable; using the default profile unless a new location was selected', savedPath, error);
+                savedPathUnavailable = true;
             }
         }
 
@@ -132,6 +226,7 @@ function initSessionStoragePath() {
             // Require the selected directory to exist so a missing mount is not recreated on the system disk.
             const basePath = getStoragePath(settings.customPathForSessionStorage);
             const requestedPath = path.join(basePath, app.getName());
+            if (savedPathUnavailable && path.relative(savedPath, requestedPath) === '') return;
             if (!fs.existsSync(requestedPath)) {
                 if (isNestedPath(activePath, requestedPath) || isNestedPath(requestedPath, activePath)) {
                     throw new Error('Session storage directories must not contain each other');
@@ -150,7 +245,7 @@ function initSessionStoragePath() {
         }
 
         // Older versions did not remember the active path. Adopt their existing external profile without overwriting it.
-        if (!hasSavedPath && destination !== defaultStoragePath && getSessionEntries(destination).length > 0) {
+        if ((!hasSavedPath || savedPathUnavailable) && destination !== defaultStoragePath && getSessionEntries(destination).length > 0) {
             activateStorage(destination);
             logger.info('Using existing custom session storage', destination);
             return;

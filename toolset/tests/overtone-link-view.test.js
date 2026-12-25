@@ -40,7 +40,7 @@ test('Link view hides until opted in and visible, preserves one compact capsule 
     assert.equal(panel.hidden,false);
     assert.match(panel.textContent,/Web Player \(Chrome\)/);
     assert.match(panel.textContent,/Этот компьютер/);
-    assert.match(panel.textContent,/перенос недоступен/i);
+    assert.match(panel.textContent,/только просмотр/i);
     assert.equal(panel.querySelectorAll('img').length,0,'must not load a new remote cover');
     f.render({...snapshot,devices:snapshot.devices.slice(0,2)});
     assert.equal(f.doc.querySelectorAll('[data-overtone-link]').length,1);
@@ -113,4 +113,48 @@ test('runtime mounts Link only in the main native player while enabled, hides it
     assert.equal(nativeCallback,null);assert.equal(timers,0);assert.equal(commands,0);
     detach();dispose();assert.equal(settingCallback,null);assert.equal(dom.window.__OVERTONE_LINK_REGISTER_NATIVE__,undefined);
     dom.window.close();
+});
+
+test('ticks and device changes keep the anchor, local action, keyboard focus and unaffected rows', () => {
+    const f=fixture();f.render();const host=f.doc.querySelector('[data-overtone-link]');
+    const trigger=host.querySelector('[aria-controls]');trigger.click();
+    const local=host.querySelector('[data-link-action="takeover"]');
+    const remote=[...host.querySelectorAll('[role="listitem"]')].find(row=>row.textContent.includes('Web Player (Chrome)')), panel=host.querySelector('[role="dialog"]');
+    assert.ok(remote);assert.ok(local.closest('[role="listitem"]'),'one local row, not a second CTA');
+    local.focus();
+    f.render({...snapshot,devices:snapshot.devices.map(d=>d.id==='phone'?{...d,online:false}:d)});
+    assert.equal([...host.querySelectorAll('[role="listitem"]')].find(row=>row.textContent.includes('Web Player (Chrome)')),remote);
+    assert.equal(f.doc.activeElement,local);
+    f.render({...snapshot,track:{...snapshot.track,title:'Next song'}});
+    assert.equal(host.querySelector('[aria-controls]'),trigger);
+    assert.equal(host.querySelector('[data-link-action="takeover"]'),local);
+    assert.match(panel.textContent,/Next song/);
+    assert.doesNotMatch(trigger.textContent,/Next song/,'trigger identifies the device, not a second player');
+    const icons=[...panel.querySelectorAll('svg use')].map(e=>e.getAttribute('href'));
+    assert.ok(icons.includes('/icons/sprite.svg#close_xxs'));
+    assert.ok(icons.includes('/icons/sprite.svg#reset_xxs'));
+    f.doc.querySelector('#outside').focus();
+    assert.equal(panel.hidden,true);
+    assert.equal(f.doc.activeElement.id,'outside');
+    f.view.destroy();f.dom.window.close();
+});
+
+test('missing local entry, paused transfers, stale state and pending ownership stay explicit', () => {
+    const f=fixture();f.render({...snapshot,devices:snapshot.devices.filter(d=>!d.local),track:{...snapshot.track,paused:true}});
+    const host=f.doc.querySelector('[data-overtone-link]');host.querySelector('[aria-controls]').click();
+    const local=host.querySelector('[data-link-action="takeover"]');
+    assert.equal(local.disabled,true,'an unlisted local device is not a target');
+    f.render({...snapshot,track:{...snapshot.track,paused:true}});
+    assert.equal(local.disabled,false);assert.match(local.textContent,/на паузе/i);
+    f.render({...snapshot,stale:true,canTakeOver:false});
+    assert.equal(local.disabled,true);assert.match(host.querySelector('[aria-controls]').textContent,/последние данные/i);
+    f.render({...snapshot,canTakeOver:false,transfer:'confirming',activeDeviceId:'local',
+        devices:snapshot.devices.map(d=>({...d,active:d.local}))},'en');
+    assert.equal(local.disabled,true);assert.match(local.textContent,/confirm|waiting/i);
+    assert.doesNotMatch(local.textContent,/playing here/i);
+    f.render({...snapshot,canTakeOver:false,transfer:'timeout',activeDeviceId:'local',devices:snapshot.devices.map(d=>({...d,active:d.local}))},'en');
+    assert.match(local.textContent,/not confirmed/i);assert.equal(host.dataset.playing,'false');
+    f.render({...snapshot,activeDeviceId:null,track:null,devices:[],canTakeOver:false,stale:true},'en');
+    assert.match(host.querySelector('[aria-controls]').textContent,/nothing playing/i);
+    f.view.destroy();f.dom.window.close();
 });

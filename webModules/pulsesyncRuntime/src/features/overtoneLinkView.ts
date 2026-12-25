@@ -5,310 +5,787 @@ type RenderOptions = { visible: boolean; language: string; positionMs: number };
 
 const translations = {
     ru: {
-        label: 'Overtone Link', unknownDevice: 'Неизвестное устройство', local: 'Этот компьютер', track: 'Трек',
-        noTrack: 'Нет активного воспроизведения', unavailable: 'Ynison недоступен', disconnected: 'Нет соединения',
-        waiting: 'Ожидаем состояние', stale: 'Последние данные', here: 'Играет здесь', playing: 'Сейчас играет',
-        paused: 'На паузе', online: 'Онлайн · перенос недоступен', offline: 'Не в сети', ready: 'Доступен для переноса', localUnavailable: 'Перенос недоступен',
-        devices: 'Устройства', refresh: 'Обновить отображение', takeOver: 'Продолжить здесь', transferPaused: 'Перенести сюда (на паузе)',
-        requesting: 'Ждём подтверждения сервера…', confirming: 'Сервер подтвердил устройство. Ждём плеер…',
-        complete: 'Перенос на этот ПК подтверждён', timeout: 'Перенос не подтверждён. Проверьте устройства; дождитесь нового состояния.',
-        changed: 'Состояние изменилось. Проверьте текущий трек.', failed: 'Не удалось отправить запрос переноса.',
-        unavailableAction: 'Перенос доступен только при свежем состоянии, включённом Ynison Remote и отключённом авто-перехвате.',
-        note: 'V1 · другие устройства пока доступны только для наблюдения. Обновление читает последнее полученное состояние.',
-        close: 'Закрыть', progress: 'Прогресс воспроизведения',
-        types: { WEB: 'Веб-плеер', WEB_DESKTOP: 'Компьютер', ANDROID: 'Android', IOS: 'iOS', SMART_SPEAKER: 'Колонка', WEB_TV: 'Телевизор', ANDROID_TV: 'Android TV', APPLE_TV: 'Apple TV', ANDROID_WEAR: 'Часы' } as Record<string,string>,
+        label: 'Overtone Link',
+        devices: 'Устройства',
+        unknownDevice: 'Устройство',
+        local: 'Этот компьютер',
+        track: 'Трек',
+        noTrack: 'Сейчас ничего не играет',
+        unavailable: 'Ynison недоступен',
+        disconnected: 'Нет соединения',
+        waiting: 'Ждём данные плеера',
+        stale: 'Последние данные',
+        here: 'Играет здесь',
+        playing: 'Сейчас играет',
+        paused: 'На паузе',
+        viewOnly: 'Только просмотр',
+        offline: 'Не в сети',
+        localUnavailable: 'Перенос недоступен',
+        refresh: 'Обновить отображение',
+        takeOver: 'Продолжить здесь',
+        transferPaused: 'Перенести сюда (на паузе)',
+        pending: 'Ждём подтверждения',
+        unconfirmed: 'Перенос не подтверждён',
+        requesting: 'Ждём подтверждения сервера…',
+        confirming: 'Сервер подтвердил устройство. Ждём плеер…',
+        complete: 'Перенос на этот ПК подтверждён',
+        timeout: 'Перенос не подтверждён. Дождитесь обновления или проверьте устройства.',
+        changed: 'Состояние изменилось. Проверьте текущий трек.',
+        failed: 'Не удалось отправить запрос переноса.',
+        unavailableAction: 'Для переноса нужны свежие данные и включённый Ynison Remote без автоперехвата.',
+        refreshHint: 'Показать последние полученные данные',
+        close: 'Закрыть',
+        progress: 'Прогресс воспроизведения',
+        types: {
+            WEB: 'Веб-плеер',
+            WEB_DESKTOP: 'Компьютер',
+            ANDROID: 'Android',
+            IOS: 'iOS',
+            SMART_SPEAKER: 'Колонка',
+            WEB_TV: 'Телевизор',
+            ANDROID_TV: 'Android TV',
+            APPLE_TV: 'Apple TV',
+            ANDROID_WEAR: 'Часы',
+        } as Record<string, string>,
     },
     en: {
-        label: 'Overtone Link', unknownDevice: 'Unknown device', local: 'This computer', track: 'Track',
-        noTrack: 'No active playback', unavailable: 'Ynison unavailable', disconnected: 'Not connected',
-        waiting: 'Waiting for playback state', stale: 'Last received state', here: 'Playing here', playing: 'Now playing',
-        paused: 'Paused', online: 'Online · handoff unavailable', offline: 'Offline', ready: 'Available for handoff', localUnavailable: 'Handoff unavailable',
-        devices: 'Devices', refresh: 'Refresh display', takeOver: 'Continue here', transferPaused: 'Transfer here (paused)',
-        requesting: 'Waiting for server confirmation…', confirming: 'Server confirmed the device. Waiting for the player…',
-        complete: 'Handoff to this computer confirmed', timeout: 'Transfer not confirmed. Check your devices and wait for fresh state.',
-        changed: 'Playback state changed. Check the current track.', failed: 'Could not send the handoff request.',
-        unavailableAction: 'Handoff requires fresh state, Ynison Remote enabled, and automatic interception disabled.',
-        note: 'V1 · other devices are view-only for now. Refresh reads the last received state.',
-        close: 'Close', progress: 'Playback progress',
-        types: { WEB: 'Web player', WEB_DESKTOP: 'Computer', ANDROID: 'Android', IOS: 'iOS', SMART_SPEAKER: 'Speaker', WEB_TV: 'TV', ANDROID_TV: 'Android TV', APPLE_TV: 'Apple TV', ANDROID_WEAR: 'Watch' } as Record<string,string>,
+        label: 'Overtone Link',
+        devices: 'Devices',
+        unknownDevice: 'Device',
+        local: 'This computer',
+        track: 'Track',
+        noTrack: 'Nothing playing',
+        unavailable: 'Ynison unavailable',
+        disconnected: 'Not connected',
+        waiting: 'Waiting for the player',
+        stale: 'Last received state',
+        here: 'Playing here',
+        playing: 'Now playing',
+        paused: 'Paused',
+        viewOnly: 'View only',
+        offline: 'Offline',
+        localUnavailable: 'Handoff unavailable',
+        refresh: 'Refresh display',
+        takeOver: 'Continue here',
+        transferPaused: 'Transfer here (paused)',
+        pending: 'Waiting for confirmation',
+        unconfirmed: 'Handoff not confirmed',
+        requesting: 'Waiting for server confirmation…',
+        confirming: 'Server confirmed the device. Waiting for the player…',
+        complete: 'Handoff to this computer confirmed',
+        timeout: 'Transfer not confirmed. Wait for an update or check your devices.',
+        changed: 'Playback state changed. Check the current track.',
+        failed: 'Could not send the handoff request.',
+        unavailableAction: 'Handoff needs up-to-date playback and Ynison Remote with automatic interception off.',
+        refreshHint: 'Show the most recently received state',
+        close: 'Close',
+        progress: 'Playback progress',
+        types: {
+            WEB: 'Web player',
+            WEB_DESKTOP: 'Computer',
+            ANDROID: 'Android',
+            IOS: 'iOS',
+            SMART_SPEAKER: 'Speaker',
+            WEB_TV: 'TV',
+            ANDROID_TV: 'Android TV',
+            APPLE_TV: 'Apple TV',
+            ANDROID_WEAR: 'Watch',
+        } as Record<string, string>,
     },
 };
 
+// The native PopoverWithActions surface, player text styles and control tokens are shared by both Yandex themes.
 export const overtoneLinkCss = `
 [data-overtone-link] {
-    --link-bg: var(--ym-background-color-primary-enabled-popover, #1a1a1a);
-    --link-fg: var(--ym-controls-color-primary-text-enabled_variant, #f0f0f0);
+    --link-fg: var(--ym-controls-color-primary-text-enabled_variant, #e6e6e6);
     --link-muted: var(--ym-controls-color-primary-text-enabled, #a6a6a6);
-    --link-soft: var(--ym-controls-color-secondary-default-enabled, #ffffff12);
-    --link-accent: var(--ym-controls-color-primary-default-enabled, #ffee00);
-    --link-highlight: color-mix(in srgb, var(--link-accent) 45%, var(--link-fg));
-    position: fixed; top: max(42px, calc(var(--ym-spacer-size-xxxl, 36px) + 6px));
-    left: 50%; transform: translateX(-50%); z-index: var(--ym-z-index-popover,400);
-    width: max-content; max-width: calc(100vw - 24px); pointer-events: none;
-    color: var(--link-fg); font: inherit; font-size: 13px;
-    -webkit-user-select: none; user-select: none;
+    --link-surface: var(--ym-background-color-primary-enabled-popover, #1a1a1a);
+    --link-soft: var(--ym-controls-color-secondary-default-enabled, #ffffff14);
+    --link-hover: var(--ym-controls-color-secondary-default-hovered, #ffffff20);
+    --link-accent: var(--ym-controls-color-primary-default-enabled, #ffdb4d);
+    --link-shadow: 0 .0625rem 1.25rem 0 var(--ym-shadow-menu, #0004);
+    position: fixed;
+    top: calc(var(--ym-spacer-size-xxxl, 2rem) + var(--ym-spacer-size-xxs, .375rem));
+    left: 50%; translate: -50% 0; z-index: var(--ym-z-index-popover, 400);
+    max-width: calc(100vw - 1rem); pointer-events: none; user-select: none;
+    color: var(--link-fg); font-size: var(--ym-font-size-label-m, .875rem); line-height: var(--ym-font-line-height-label-m, 1.25rem);
+    font-family: var(--ym-font-text, inherit);
 }
-[data-overtone-link][hidden], [data-overtone-link] [hidden] { display: none !important; }
 [data-overtone-link] *, [data-overtone-link] *::before, [data-overtone-link] *::after { box-sizing: border-box; }
-[data-overtone-link] button { font: inherit; color: inherit; cursor: pointer; -webkit-app-region: no-drag; }
-[data-overtone-link] button:focus-visible { outline: 2px solid var(--link-highlight); outline-offset: 3px; }
-[data-overtone-link] button:disabled { cursor: default; opacity: .48; }
-.overtone-link-capsule {
-    display: flex; align-items: center; gap: 9px; margin: auto; min-width: 124px;
-    max-width: min(285px, calc(100vw - 24px)); height: 36px; border-radius: 999px;
-    padding: 3px 11px 3px 4px; background: var(--link-bg); color: var(--link-fg);
-    border: 1px solid color-mix(in srgb, var(--link-fg) 12%, transparent);
-    box-shadow: 0 4px 16px #00000028; pointer-events: auto;
-    transition: box-shadow 180ms ease, transform 180ms ease;
+[data-overtone-link][hidden], [data-overtone-link] [hidden] { display: none !important; }
+[data-overtone-link] button {
+    appearance: none; border: 0; margin: 0; padding: 0; font: inherit; color: inherit; background: none;
+    text-align: start; -webkit-app-region: no-drag; cursor: pointer;
 }
-.overtone-link-capsule:hover { box-shadow: 0 4px 20px #00000043; }
-.overtone-link-caption { display: flex; flex-direction: column; min-width: 0; gap: 1px; align-items: start; flex: 1; }
-.overtone-link-caption > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
-.overtone-link-caption > span:first-child { font-size: 11px; font-weight: 650; line-height: 1.15; }
-.overtone-link-caption > span:last-child { font-size: 10px; color: var(--link-muted); line-height: 1.15; }
-.overtone-link-indicator {
-    width: 7px; height: 7px; border-radius: 100%; flex: 0 0 7px; background: var(--link-muted);
-    transition: background 180ms ease;
+[data-overtone-link] button:focus-visible { outline: 2px solid var(--link-fg); outline-offset: -2px; }
+[data-overtone-link] svg { width: 1.25rem; height: 1.25rem; display: block; flex: none; }
+[data-overtone-link] .overtone-link-capsule {
+    display: flex; align-items: center; gap: .5rem; pointer-events: auto;
+    height: 2rem; max-width: min(16rem, calc(100vw - 1rem)); padding: .25rem .6875rem .25rem .25rem;
+    border-radius: var(--ym-radius-size-xxxl, 100px); background: var(--link-surface);
+    box-shadow: var(--link-shadow); font-size: var(--ym-font-size-label-s, .8125rem);
+    line-height: var(--ym-font-line-height-label-s, 1.125rem); font-weight: var(--ym-font-weight-medium, 500);
 }
-[data-overtone-link][data-playing="true"] .overtone-link-indicator { background: var(--link-highlight); box-shadow: 0 0 8px color-mix(in srgb,var(--link-accent) 45%,transparent); }
-.overtone-link-chevron { width: 7px; height: 7px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); opacity: .7; }
-.overtone-link-capsule[aria-expanded="true"] .overtone-link-chevron { transform: rotate(225deg); margin-top: 4px; }
+.overtone-link-capsule:hover .overtone-link-tail, .overtone-link-capsule[aria-expanded=true] .overtone-link-tail { color: var(--link-fg); }
+.overtone-link-ellipsis { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .overtone-link-art {
-    position: relative; display: grid; place-items: center; flex: 0 0 auto; overflow: hidden;
-    width: 26px; height: 26px; border-radius: 9px; background:
-    linear-gradient(140deg, color-mix(in srgb,var(--link-accent) 18%,var(--link-bg)), var(--link-soft));
-    color: var(--link-fg);
+    flex: none; position: relative; display: grid; place-items: center; overflow: hidden;
+    width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--link-soft); color: var(--link-muted);
 }
-.overtone-link-art svg { width: 15px; height: 15px; opacity: .75; }
-.overtone-link-art canvas { position: absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.overtone-link-art svg { width: 1rem; height: 1rem; }
+.overtone-link-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.overtone-link-tail { flex: none; color: var(--link-muted); width: 1rem; display: grid; place-items: center; }
+.overtone-link-tail svg { width: 1rem; height: 1rem; transition: transform 160ms ease; }
+.overtone-link-meter { height: .75rem; display: flex; align-items: center; gap: 2px; }
+.overtone-link-meter i { width: 2px; height: 100%; background: currentColor; border-radius: 2px; transform: scaleY(.4); }
+.overtone-link-meter i:nth-child(2) { transform: scaleY(.9); }
+.overtone-link-meter i:nth-child(3) { transform: scaleY(.6); }
+[data-playing=true] .overtone-link-meter i { animation: overtone-link-meter 1.05s ease-in-out infinite alternate; }
+[data-playing=true] .overtone-link-meter i:nth-child(2) { animation-delay: -.72s; }
+[data-playing=true] .overtone-link-meter i:nth-child(3) { animation-delay: -.36s; }
+@keyframes overtone-link-meter { from { transform: scaleY(.32); } to { transform: scaleY(.95); } }
+.overtone-link-capsule[aria-expanded=true] .overtone-link-tail svg { transform: rotate(180deg); }
+.overtone-link-capsule[aria-expanded=true] .overtone-link-meter,
+.overtone-link-capsule[aria-expanded=false][data-meter=true] .overtone-link-tail svg,
+.overtone-link-capsule[data-meter=false] .overtone-link-meter { display: none; }
+
 .overtone-link-panel {
-    width: min(356px, calc(100vw - 24px));
-    max-height: calc(100dvh - 100px); overflow: auto; margin: 8px auto 0;
-    padding: 15px; border-radius: 24px; background: var(--link-bg); color: var(--link-fg);
-    border: 1px solid color-mix(in srgb, var(--link-fg) 10%, transparent);
-    box-shadow: 0 14px 48px #00000046; pointer-events: auto; -webkit-app-region: no-drag;
-    transform-origin: top center; animation: overtone-link-open 180ms cubic-bezier(.2,.8,.2,1) both;
+    position: absolute; top: calc(100% + .375rem); left: 50%; translate: -50% 0;
+    width: min(20.875rem, calc(100vw - 1rem)); max-height: calc(100dvh - 5.75rem); overflow: auto;
+    overscroll-behavior: contain; scrollbar-width: thin; pointer-events: auto; -webkit-app-region: no-drag;
+    border-radius: var(--ym-radius-size-xl, 1rem); background: var(--link-surface); box-shadow: var(--link-shadow);
+    color: var(--link-fg); opacity: 1; transform: translateY(0);
+    transition: opacity 150ms ease, transform 150ms cubic-bezier(.2,.8,.2,1), display 150ms allow-discrete;
 }
-@keyframes overtone-link-open { from { opacity: 0; transform: translateY(-7px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
-.overtone-link-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:13px; }
-.overtone-link-heading strong { font-size: 14px; letter-spacing: -.015em; }
-.overtone-link-version { font-size: 10px; font-weight: 650; color: var(--link-muted); padding: 3px 7px; border-radius: 6px; background: var(--link-soft); margin-left:auto; }
-.overtone-link-icon-button { display:grid; place-items:center; width:26px;height:26px;border:0;border-radius:8px;background:var(--link-soft); }
-.overtone-link-icon-button:hover { background: color-mix(in srgb,var(--link-fg) 13%,transparent); }
-.overtone-link-icon-button svg { width:14px;height:14px; }
-.overtone-link-track { display:flex; align-items:center; gap:11px; }
-.overtone-link-track .overtone-link-art { width:53px;height:53px;border-radius:12px; }
-.overtone-link-track .overtone-link-art svg { width:24px;height:24px; }
-.overtone-link-track-info { min-width: 0; flex: 1; }
-.overtone-link-track-info strong, .overtone-link-track-info span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.overtone-link-track-info strong {font-size:15px;letter-spacing:-.02em;line-height:1.35;}
-.overtone-link-track-info span {font-size:12px;color:var(--link-muted);margin-top:3px;}
-.overtone-link-progress { margin: 11px 0 13px; }
-.overtone-link-progress progress { display:block; width:100%; height:3px; border:0;border-radius:999px; overflow:hidden; background:var(--link-soft); appearance:none; }
-.overtone-link-progress progress::-webkit-progress-bar { background:var(--link-soft); }
-.overtone-link-progress progress::-webkit-progress-value { background:var(--link-highlight); border-radius:999px; transition:width 550ms linear; }
-.overtone-link-time { display:flex;justify-content:space-between;color:var(--link-muted);font-size:10px;font-variant-numeric:tabular-nums;margin-top:5px; }
-.overtone-link-device-heading { display:flex;align-items:center;justify-content:space-between;color:var(--link-muted);font-size:11px;font-weight:650;margin-bottom:6px; }
-.overtone-link-device-list { display:flex;flex-direction:column;gap:4px; max-height:190px;overflow:auto; }
-.overtone-link-device { display:flex;align-items:center;gap:9px;padding:8px;border-radius:11px;min-width:0; }
-.overtone-link-device[data-active="true"] { background:var(--link-soft); }
-.overtone-link-device[data-offline="true"] { opacity:.64; }
-.overtone-link-device-icon { display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border-radius:9px;background:var(--link-soft); }
-.overtone-link-device-icon svg { width:18px;height:18px; }
-.overtone-link-device[data-active="true"] .overtone-link-device-icon { color:var(--link-highlight); }
-.overtone-link-device-info { display:flex;flex-direction:column;gap:3px;min-width:0;flex:1; }
-.overtone-link-device-info strong, .overtone-link-device-info span { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-.overtone-link-device-info strong { font-size:12px; font-weight:650; }
-.overtone-link-device-info span { font-size:10px;color:var(--link-muted); }
-.overtone-link-device-check { color:var(--link-highlight); font-size:14px; }
-.overtone-link-action { width:100%;border:0;border-radius:12px;min-height:36px;margin-top:10px;background:var(--link-accent);color:#161616 !important;font-size:12px !important;font-weight:650 !important; }
-.overtone-link-action:not(:disabled):hover { filter:brightness(.94); }
-.overtone-link-message { margin:9px 0 0;color:var(--link-fg);font-size:11px;line-height:1.45; }
-.overtone-link-note { margin:8px 0 0;color:var(--link-muted);font-size:10px;line-height:1.4; }
-@media (max-width: 540px) {
-    [data-overtone-link] { top: max(38px,calc(var(--ym-spacer-size-xxxl,36px) + 2px)); }
-    .overtone-link-capsule { max-width:min(215px,calc(100vw - 24px)); }
-    .overtone-link-panel { padding:12px;border-radius:18px; }
+.overtone-link-panel[hidden] { opacity: 0; transform: translateY(-.25rem); pointer-events: none; }
+@starting-style { .overtone-link-panel:not([hidden]) { opacity: 0; transform: translateY(-.25rem); } }
+.overtone-link-heading { display: flex; align-items: center; gap: .125rem; padding: .625rem .625rem .125rem 1rem; }
+.overtone-link-heading h2 {
+    flex: 1; min-width: 0; margin: 0; outline: none; color: inherit; font: inherit;
+    font-weight: var(--ym-font-weight-bold, 700); font-size: var(--ym-font-size-label-l, 1rem);
 }
+[data-overtone-link] .overtone-link-icon-button {
+    display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%;
+    color: var(--link-muted); transition: color 120ms, background-color 120ms;
+}
+[data-overtone-link] .overtone-link-icon-button:hover { background: var(--link-soft); color: var(--link-fg); }
+.overtone-link-icon-button svg { width: 1.125rem; height: 1.125rem; }
+.overtone-link-track {
+    display: flex; align-items: center; gap: var(--ym-spacer-size-m,.75rem);
+    margin: 0 1rem; padding: .625rem 0 .875rem; border-bottom: 1px solid var(--link-soft);
+}
+.overtone-link-track .overtone-link-art { width: 2.875rem; height: 2.875rem; border-radius: var(--ym-radius-size-m,.5rem); }
+.overtone-link-track .overtone-link-art svg { width: 1.5rem; height: 1.5rem; }
+.overtone-link-track-info { flex: 1; min-width: 0; }
+.overtone-link-track-name, .overtone-link-device-name { font-size: var(--ym-font-size-label-m,.875rem); line-height: var(--ym-font-line-height-label-m,1.25rem); font-weight: var(--ym-font-weight-medium,500); }
+.overtone-link-artist, .overtone-link-device-state, .overtone-link-message { color: var(--link-muted); font-size: var(--ym-font-size-label-s,.8125rem); line-height: var(--ym-font-line-height-label-s,1.125rem); }
+.overtone-link-progress { display: flex; align-items: center; gap: .5rem; margin-top: .25rem; }
+.overtone-link-progress progress { display: block; flex: 1; min-width: 0; height: 2px; border: 0; border-radius: 2px; overflow: hidden; appearance: none; background: var(--link-soft); }
+.overtone-link-progress progress::-webkit-progress-bar { background: var(--link-soft); }
+.overtone-link-progress progress::-webkit-progress-value { background: var(--link-fg); border-radius: 2px; }
+.overtone-link-time { flex: none; font-size: var(--ym-font-size-label-xs,.75rem); color: var(--link-muted); line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.overtone-link-device-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: .375rem .5rem .5rem; }
+.overtone-link-device-body, [data-overtone-link] button.overtone-link-device-body {
+    display: flex; align-items: center; gap: .75rem; width: 100%; min-width: 0; min-height: 3.125rem;
+    padding: .375rem .5rem; border-radius: var(--ym-radius-size-m,.5rem);
+}
+.overtone-link-device-body:disabled { cursor: default; }
+[data-overtone-link] button.overtone-link-device-body:not(:disabled):hover { background: var(--link-soft); }
+.overtone-link-device-icon { flex: none; display: grid; place-items: center; width: 1.75rem; color: var(--link-muted); }
+.overtone-link-device-info { flex: 1; min-width: 0; }
+.overtone-link-device-state { display: block; }
+.overtone-link-mark { flex: none; margin-inline-end: .125rem; display: grid; place-items: center; width: 1.375rem; height: 1.375rem; }
+.overtone-link-mark svg { width: 1rem; height: 1rem; }
+.overtone-link-device-body:not(:disabled)[data-link-action] .overtone-link-mark { border-radius: 50%; color: var(--ym-controls-color-primary-on_default-enabled,#111); background: var(--link-accent); }
+.overtone-link-device[data-offline=true] .overtone-link-device-name { color: var(--link-muted); }
+.overtone-link-message { margin: 0 1rem; border-top: 1px solid var(--link-soft); padding: .625rem 0 .75rem; }
 @media (prefers-reduced-motion: reduce) {
-    [data-overtone-link] *, [data-overtone-link] *::before, [data-overtone-link] *::after { animation:none !important;transition:none !important; }
+    [data-overtone-link] *, [data-overtone-link] *::before, [data-overtone-link] *::after { animation: none !important; transition: none !important; }
 }
 `;
 
-function svg(doc: Document, kind: string): SVGSVGElement {
-    const element = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    element.setAttribute('viewBox', '0 0 24 24');
-    element.setAttribute('fill', 'none');
-    element.setAttribute('stroke', 'currentColor');
-    element.setAttribute('stroke-width', '1.8');
-    element.setAttribute('stroke-linecap', 'round');
-    element.setAttribute('stroke-linejoin', 'round');
-    element.setAttribute('aria-hidden', 'true');
-    const paths: Record<string,string> = {
-        desktop: 'M4 5h16v11H4z M8 20h8 M12 16v4',
-        phone: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M11 17h2',
-        browser: 'M3 5h18v14H3z M3 9h18 M6 7h.1 M9 7h.1',
-        speaker: 'M9 3h6a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z M9 8h6 M9 16h6',
-        refresh: 'M20 6v5h-5 M4 18v-5h5 M4 10a8 8 0 0 1 14-4l2 5 M20 14a8 8 0 0 1-14 4l-2-5',
-        close: 'M6 6l12 12 M18 6L6 18',
-        wave: 'M3 12h3l3-6 4 12 3-6h5',
-    };
-    const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', paths[kind] ?? paths.wave);
-    element.append(path);
-    return element;
+const svgNs = 'http://www.w3.org/2000/svg';
+const sprite = {
+    web: 'site_xs',
+    cast: 'cast_xs',
+    refresh: 'reset_xxs',
+    close: 'close_xxs',
+    check: 'check_xxs',
+    next: 'arrowRight_xxs',
+    down: 'arrowDown_xxs',
+    note: 'note_xs',
+};
+
+type Icon = keyof typeof sprite | 'computer' | 'phone' | 'watch';
+
+function icon(doc: Document, kind: Icon) {
+    const node = doc.createElementNS(svgNs, 'svg');
+
+    node.setAttribute('aria-hidden', 'true');
+    node.setAttribute('focusable', 'false');
+
+    if (kind === 'computer' || kind === 'phone' || kind === 'watch') {
+        // The bundled sprite has a browser and Cast symbol but no neutral laptop, phone or watch.
+        const path = doc.createElementNS(svgNs, 'path');
+
+        node.setAttribute('viewBox', '0 0 24 24');
+        node.setAttribute('fill', 'none');
+        node.setAttribute('stroke', 'currentColor');
+        node.setAttribute('stroke-width', '1.8');
+        node.setAttribute('stroke-linecap', 'round');
+        node.setAttribute('stroke-linejoin', 'round');
+        path.setAttribute(
+            'd',
+            kind === 'computer'
+                ? 'M4.5 16V5.8a1.3 1.3 0 0 1 1.3-1.3h12.4a1.3 1.3 0 0 1 1.3 1.3V16Zm-2 3h19'
+                : kind === 'phone'
+                  ? 'M8 3.5h8A1.5 1.5 0 0 1 17.5 5v14a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 19V5A1.5 1.5 0 0 1 8 3.5Zm3 14.5h2'
+                  : 'm9 6 .5-3h5l.5 3m-6 12 .5 3h5l.5-3M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z',
+        );
+        node.append(path);
+    } else {
+        const use = doc.createElementNS(svgNs, 'use');
+
+        use.setAttribute('href', '/icons/sprite.svg#' + sprite[kind]);
+        node.append(use);
+    }
+
+    return node;
 }
 
 function coverKey(value: string) {
-    if (!value) return '';
+    if (!value) {
+        return '';
+    }
+
     try {
         const input = /^[\w.-]+\//.test(value) ? 'https://' + value : value;
-        const url = new URL(input.replace(/%{2}/g,'100x100'), 'https://music.yandex.ru/');
-        if (!['https:','http:'].includes(url.protocol)) return '';
+        const url = new URL(input.replace(/%{2}/g, '100x100'), 'https://music.yandex.ru/');
+
+        if (!['https:', 'http:'].includes(url.protocol)) {
+            return '';
+        }
+
         return url.hostname + url.pathname.replace(/\/\d+x\d+\/?$/, '').replace(/\/$/, '');
-    } catch { return ''; }
+    } catch {
+        return '';
+    }
 }
+
 function createArt(doc: Document) {
     const art = doc.createElement('span');
+
     art.className = 'overtone-link-art';
-    art.setAttribute('aria-hidden','true');
-    const placeholder = svg(doc,'wave'), canvas = doc.createElement('canvas');
+    art.setAttribute('aria-hidden', 'true');
+
+    const canvas = doc.createElement('canvas');
+
     canvas.width = canvas.height = 96;
     canvas.hidden = true;
-    art.append(placeholder, canvas);
-    let shown = '', attemptedAt = -Infinity;
+    art.append(icon(doc, 'note'), canvas);
+
+    let shown = '',
+        attemptedAt = -Infinity;
+
     return {
         element: art,
         render(cover: string) {
             const key = coverKey(cover);
+
+            if (!key && !shown) {
+                return;
+            }
+
             const now = Date.now();
-            if (shown === key && (!canvas.hidden || now - attemptedAt < 2000)) return;
-            if (shown !== key) { canvas.width = 96; canvas.hidden = true; }
-            shown = key; attemptedAt = now;
-            if (!key) return;
-            // Do not fetch album art. Reuse an already decoded image from the existing interface, or keep the placeholder.
-            const image = Array.from(doc.images).slice(0, 300).find(item => item.complete && item.naturalWidth > 0 && coverKey(item.currentSrc || item.src) === key);
-            if (!image) return;
+
+            if (shown === key && (!canvas.hidden || now - attemptedAt < 2000)) {
+                return;
+            }
+
+            if (shown !== key) {
+                canvas.width = 96;
+                canvas.hidden = true;
+            }
+
+            shown = key;
+            attemptedAt = now;
+
+            if (!key) {
+                return;
+            }
+            // Do not fetch album art. Reuse an already decoded image from the existing interface.
+
+            const image = Array.from(doc.images)
+                .slice(0, 300)
+                .find(
+                    (item) => item.complete && item.naturalWidth > 0 && coverKey(item.currentSrc || item.src) === key,
+                );
+
+            if (!image) {
+                return;
+            }
+
             try {
-                const ctx=canvas.getContext('2d');
-                if (!ctx) return;
-                const size=Math.min(image.naturalWidth,image.naturalHeight);
-                ctx.clearRect(0,0,96,96);
-                ctx.drawImage(image,(image.naturalWidth-size)/2,(image.naturalHeight-size)/2,size,size,0,0,96,96);
-                canvas.hidden=false;
+                const ctx = canvas.getContext('2d');
+
+                if (!ctx) {
+                    return;
+                }
+
+                const size = Math.min(image.naturalWidth, image.naturalHeight);
+
+                ctx.drawImage(
+                    image,
+                    (image.naturalWidth - size) / 2,
+                    (image.naturalHeight - size) / 2,
+                    size,
+                    size,
+                    0,
+                    0,
+                    96,
+                    96,
+                );
+                canvas.hidden = false;
             } catch {}
         },
     };
 }
+
 function asClock(ms: number) {
-    const seconds = Number.isFinite(ms) ? Math.max(0, Math.floor(ms/1000)) : 0;
-    return String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+    const seconds = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0;
+
+    return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
 }
-function deviceIcon(device: LinkDevice) {
-    return device.local || device.type === 'WEB_DESKTOP' || device.type.includes('TV') ? 'desktop' :
-        device.type === 'WEB' ? 'browser' : device.type === 'SMART_SPEAKER' ? 'speaker' : 'phone';
+
+function deviceIcon(type: string): Icon {
+    if (type === 'WEB') {
+        return 'web';
+    }
+
+    if (type === 'ANDROID_WEAR') {
+        return 'watch';
+    }
+
+    if (type === 'ANDROID' || type === 'IOS') {
+        return 'phone';
+    }
+
+    return type === 'WEB_DESKTOP' ? 'computer' : 'cast';
 }
-function setText(element: HTMLElement, value: string) {
-    if (element.textContent !== value) element.textContent=value;
+
+function setText(node: HTMLElement, value: string) {
+    if (node.textContent !== value) {
+        node.textContent = value;
+    }
+}
+
+function attr(node: Element, name: string, value: string) {
+    if (node.getAttribute(name) !== value) {
+        node.setAttribute(name, value);
+    }
+}
+
+function observationStatus(snapshot: LinkSnapshot, active: LinkDevice | undefined, t: typeof translations.ru) {
+    if (!snapshot.available) {
+        return t.unavailable;
+    }
+
+    if (!snapshot.online) {
+        return t.disconnected;
+    }
+
+    if (!snapshot.ready) {
+        return t.waiting;
+    }
+
+    if (snapshot.track && snapshot.stale) {
+        return t.stale;
+    }
+
+    return snapshot.track && !active?.online ? t.waiting : '';
 }
 
 export function createOvertoneLinkView(doc: Document, actions: Actions) {
-    const style=doc.createElement('style'); style.textContent=overtoneLinkCss; doc.head.append(style);
-    const host=doc.createElement('div'); host.setAttribute('data-overtone-link',''); host.hidden=true;
-    const element=<K extends keyof HTMLElementTagNameMap>(tag: K, name?: string) => {
-        const node=doc.createElement(tag); if (name) node.className=name; return node;
-    };
-    const button=element('button','overtone-link-capsule'); button.type='button';
-    const compactArt=createArt(doc), caption=element('span','overtone-link-caption'), compactTitle=element('span'), compactStatus=element('span');
-    caption.append(compactTitle,compactStatus);
-    const indicator=element('span','overtone-link-indicator'), chevron=element('span','overtone-link-chevron');
-    indicator.setAttribute('aria-hidden','true'); chevron.setAttribute('aria-hidden','true');
-    button.append(compactArt.element,caption,indicator,chevron);
-    const panel=element('section','overtone-link-panel'); panel.id='overtone-link-panel';panel.hidden=true;panel.setAttribute('role','dialog');
-    button.setAttribute('aria-controls',panel.id);button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');
-    const header=element('div','overtone-link-heading'), heading=element('strong'), version=element('span','overtone-link-version');
-    heading.id='overtone-link-heading';panel.setAttribute('aria-labelledby',heading.id);version.textContent='V1';
-    const close=element('button','overtone-link-icon-button');close.type='button';close.append(svg(doc,'close'));header.append(heading,version,close);
-    const row=element('div','overtone-link-track'), bigArt=createArt(doc), info=element('div','overtone-link-track-info'), title=element('strong'), subtitle=element('span');
-    info.append(title,subtitle);row.append(bigArt.element,info);
-    const progressSection=element('div','overtone-link-progress'), progress=element('progress'), time=element('div','overtone-link-time');
-    const elapsed=element('span'), duration=element('span');time.append(elapsed,duration);progressSection.append(progress,time);
-    const deviceHeading=element('div','overtone-link-device-heading'), deviceLabel=element('span'), refresh=element('button','overtone-link-icon-button');
-    refresh.type='button';refresh.setAttribute('data-link-action','refresh');refresh.append(svg(doc,'refresh'));deviceHeading.append(deviceLabel,refresh);
-    const list=element('div','overtone-link-device-list');list.setAttribute('role','list');
-    const takeOver=element('button','overtone-link-action');takeOver.type='button';takeOver.setAttribute('data-link-action','takeover');
-    const message=element('p','overtone-link-message');message.setAttribute('role','status');message.setAttribute('aria-live','polite');
-    const note=element('p','overtone-link-note');panel.append(header,row,progressSection,deviceHeading,list,takeOver,message,note);
-    host.append(button,panel);doc.body.append(host);
-    let open=false,lastDeviceKey='';
-    function setOpen(value:boolean, focus=false) {
-        open=value&&!host.hidden;panel.hidden=!open;button.setAttribute('aria-expanded',String(open));
-        if (focus) (open ? close : button).focus();
+    function element<K extends keyof HTMLElementTagNameMap>(tag: K, name?: string) {
+        const node = doc.createElement(tag);
+
+        if (name) {
+            node.className = name;
+        }
+
+        return node;
     }
-    const onOutside=(event:Event)=>{
-        if(open && event.target instanceof doc.defaultView!.Node && !host.contains(event.target)) setOpen(false);
+
+    const ellipsis = (cls: string) => element('span', 'overtone-link-ellipsis ' + cls);
+    const style = element('style');
+
+    style.textContent = overtoneLinkCss;
+    doc.head.append(style);
+
+    const host = element('div');
+
+    host.setAttribute('data-overtone-link', '');
+    host.hidden = true;
+
+    const trigger = element('button', 'overtone-link-capsule');
+
+    trigger.type = 'button';
+
+    const compactArt = createArt(doc),
+        caption = ellipsis('overtone-link-caption');
+    const tail = element('span', 'overtone-link-tail'),
+        meter = element('span', 'overtone-link-meter');
+
+    tail.setAttribute('aria-hidden', 'true');
+    meter.append(element('i'), element('i'), element('i'));
+    tail.append(meter, icon(doc, 'down'));
+    trigger.append(compactArt.element, caption, tail);
+
+    const panel = element('section', 'overtone-link-panel'),
+        heading = element('h2');
+
+    panel.id = 'overtone-link-panel';
+    heading.id = 'overtone-link-heading';
+    panel.hidden = true;
+    panel.inert = true;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-labelledby', heading.id);
+    trigger.setAttribute('aria-controls', panel.id);
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-expanded', 'false');
+
+    const control = (kind: 'close' | 'refresh') => {
+        const btn = element('button', 'overtone-link-icon-button');
+
+        btn.type = 'button';
+        btn.append(icon(doc, kind));
+
+        return btn;
     };
-    const onKey=(event:KeyboardEvent)=>{
-        if (open && event.key==='Escape') {event.preventDefault();event.stopPropagation();setOpen(false,true);}
+    const header = element('div', 'overtone-link-heading'),
+        refresh = control('refresh'),
+        close = control('close');
+
+    heading.tabIndex = -1;
+    refresh.setAttribute('data-link-action', 'refresh');
+    header.append(heading, refresh, close);
+
+    const trackRow = element('div', 'overtone-link-track'),
+        bigArt = createArt(doc),
+        info = element('div', 'overtone-link-track-info');
+    const title = ellipsis('overtone-link-track-name'),
+        artist = ellipsis('overtone-link-artist');
+    const timeline = element('div', 'overtone-link-progress'),
+        progress = element('progress'),
+        time = element('span', 'overtone-link-time');
+
+    time.setAttribute('aria-hidden', 'true');
+    timeline.append(progress, time);
+    info.append(title, artist, timeline);
+    trackRow.append(bigArt.element, info);
+
+    const list = element('div', 'overtone-link-device-list');
+
+    list.setAttribute('role', 'list');
+
+    const message = element('p', 'overtone-link-message');
+
+    message.setAttribute('role', 'status');
+    message.setAttribute('aria-live', 'polite');
+    message.hidden = true;
+    panel.append(header, trackRow, list, message);
+    host.append(trigger, panel);
+    doc.body.append(host);
+
+    function deviceRow(local: boolean) {
+        const row = element('div', 'overtone-link-device');
+
+        row.setAttribute('role', 'listitem');
+
+        const body = element(local ? 'button' : 'div', 'overtone-link-device-body');
+        const action = local ? (body as HTMLButtonElement) : undefined;
+
+        if (action) {
+            action.type = 'button';
+            action.setAttribute('data-link-action', 'takeover');
+            action.disabled = true;
+            action.addEventListener('click', (event) => {
+                if (event.isTrusted && !action.disabled) {
+                    actions.takeOver();
+                }
+            });
+        }
+
+        const symbol = element('span', 'overtone-link-device-icon');
+        const detail = element('span', 'overtone-link-device-info'),
+            name = ellipsis('overtone-link-device-name'),
+            state = ellipsis('overtone-link-device-state');
+        const mark = element('span', 'overtone-link-mark');
+
+        mark.setAttribute('aria-hidden', 'true');
+        detail.append(name, state);
+        body.append(symbol, detail, mark);
+        row.append(body);
+
+        let lastIcon: Icon | undefined, lastMark: Icon | undefined;
+
+        return {
+            row,
+            action,
+            update(label: string, status: string, kind: Icon, offline: boolean, end?: Icon) {
+                setText(name, label);
+                setText(state, status);
+                attr(name, 'title', label);
+                attr(row, 'data-offline', String(offline));
+
+                if (kind !== lastIcon) {
+                    symbol.replaceChildren(icon(doc, kind));
+                    lastIcon = kind;
+                }
+
+                if (end !== lastMark) {
+                    mark.replaceChildren(...(end ? [icon(doc, end)] : []));
+                    lastMark = end;
+                }
+
+                if (mark.hidden !== !end) {
+                    mark.hidden = !end;
+                }
+            },
+        };
+    }
+
+    const remotes = new Map<string, ReturnType<typeof deviceRow>>(),
+        local = deviceRow(true);
+    let open = false,
+        deviceKey = '';
+
+    function setOpen(value: boolean, focus = false) {
+        open = value && !host.hidden;
+        panel.hidden = !open;
+        panel.inert = !open;
+        trigger.setAttribute('aria-expanded', String(open));
+
+        if (focus) {
+            (open ? heading : trigger).focus({ preventScroll: true });
+        }
+    }
+
+    const outside = (event: Event) => {
+        if (open && event.target instanceof doc.defaultView!.Node && !host.contains(event.target)) {
+            setOpen(false);
+        }
     };
-    button.addEventListener('click',()=>setOpen(!open, true));
-    close.addEventListener('click',()=>setOpen(false,true));
-    refresh.addEventListener('click',()=>actions.refresh());
-    takeOver.addEventListener('click',event=>{if(event.isTrusted&&!takeOver.disabled)actions.takeOver();});
-    doc.addEventListener('pointerdown',onOutside,true);host.addEventListener('keydown',onKey);
+    const keydown = (event: KeyboardEvent) => {
+        if (open && event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setOpen(false, true);
+        }
+    };
+    const focusout = (event: FocusEvent) => {
+        if (open && event.relatedTarget instanceof doc.defaultView!.Node && !host.contains(event.relatedTarget)) {
+            setOpen(false);
+        }
+    };
+
+    trigger.addEventListener('click', (event) => setOpen(!open, event.detail === 0));
+    close.addEventListener('click', () => setOpen(false, true));
+    refresh.addEventListener('click', () => actions.refresh());
+    doc.addEventListener('pointerdown', outside, true);
+    host.addEventListener('keydown', keydown);
+    host.addEventListener('focusout', focusout);
 
     return {
         render(snapshot: LinkSnapshot, options: RenderOptions) {
-            const lang=options.language.toLowerCase().startsWith('en')?'en':'ru', t=translations[lang];
-            host.hidden=!options.visible||!snapshot.enabled;
-            if(host.hidden){setOpen(false);compactArt.render('');bigArt.render('');return;}
-            const active=snapshot.devices.find(device=>device.active), track=snapshot.track;
-            const activeName=active?.local?t.local:active?.title||t.types[active?.type??'']||t.unknownDevice;
-            const status=!snapshot.available?t.unavailable:!snapshot.online?t.disconnected:!snapshot.ready?t.waiting:
-                !track?(snapshot.activeDeviceId?t.waiting:t.noTrack):snapshot.stale?t.stale:track.paused?t.paused:active?.local?t.here:t.playing;
-            host.dataset.playing=String(Boolean(track&&!track.paused&&!snapshot.stale&&snapshot.online));
-            setText(compactTitle,track?track.title||t.track:t.label);
-            setText(compactStatus,track?(snapshot.stale?t.stale:activeName):status);
-            button.setAttribute('aria-label',t.label+': '+status+(track?', '+activeName:''));
-            compactArt.render(track?.cover??'');
-            setText(heading,t.label);close.setAttribute('aria-label',t.close);close.title=t.close;
-            setText(title,track?.title|| (track?t.track:status));
-            setText(subtitle,track?(track.artist||activeName):'');
-            bigArt.render(track?.cover??'');
-            progressSection.hidden=!track;
-            if(track){
-                progress.max=track.durationMs;progress.value=Math.max(0,Math.min(track.durationMs,options.positionMs));
-                progress.setAttribute('aria-label',t.progress);
-                setText(elapsed,asClock(progress.value));setText(duration,asClock(track.durationMs));
+            const t = options.language.toLowerCase().startsWith('en') ? translations.en : translations.ru;
+
+            host.hidden = !options.visible || !snapshot.enabled;
+
+            if (host.hidden) {
+                if (open) {
+                    setOpen(false);
+                }
+
+                compactArt.render('');
+                bigArt.render('');
+
+                return;
             }
-            setText(deviceLabel,t.devices);refresh.setAttribute('aria-label',t.refresh);refresh.title=t.refresh;
-            const deviceKey=JSON.stringify([lang,snapshot.devices,snapshot.canTakeOver,track?.paused,snapshot.stale]);
-            if(deviceKey!==lastDeviceKey){
-                lastDeviceKey=deviceKey;
-                const rows=snapshot.devices.map(device=>{
-                    const item=element('div','overtone-link-device'); item.setAttribute('role','listitem');
-                    item.dataset.active=String(device.active);item.dataset.offline=String(!device.online);
-                    const symbol=element('span','overtone-link-device-icon');symbol.append(svg(doc,deviceIcon(device)));
-                    const description=element('span','overtone-link-device-info'), name=element('strong'), state=element('span');
-                    setText(name,device.local?t.local:device.title||t.types[device.type]||t.unknownDevice);
-                    setText(state,!device.online?t.offline:device.active?(!track?t.waiting:snapshot.stale?t.stale:track.paused?t.paused:t.playing):
-                        device.local&&snapshot.canTakeOver?t.ready:device.local?t.localUnavailable:t.online);
-                    description.append(name,state);item.append(symbol,description);
-                    if(device.active){const check=element('span','overtone-link-device-check');check.setAttribute('aria-hidden','true');check.textContent='✓';item.append(check);}
-                    return item;
-                });
-                list.replaceChildren(...rows);
+
+            const { track, devices, canTakeOver, transfer } = snapshot;
+            const active = devices.find((d) => d.active),
+                here = Boolean(active?.local);
+            const pending = transfer === 'requesting' || transfer === 'confirming';
+            const deviceName = (d?: LinkDevice) =>
+                d?.local ? t.local : d?.title || t.types[d?.type ?? ''] || t.unknownDevice;
+            const unconfirmed = here && (transfer === 'timeout' || transfer === 'failed' || transfer === 'changed');
+            const observation = observationStatus(snapshot, active, t);
+            const transferLabel = pending ? t.pending : unconfirmed ? t.unconfirmed : '';
+            const noTrack = snapshot.activeDeviceId ? t.waiting : t.noTrack;
+            const sourceState = track?.paused ? t.paused : here ? t.here : t.playing;
+            const status = observation || transferLabel || (track ? sourceState : noTrack);
+            const playing = Boolean(track && !track.paused && !observation && !pending && !unconfirmed);
+
+            attr(host, 'data-playing', String(playing));
+            attr(trigger, 'data-meter', String(playing));
+
+            const anchorName = track && !observation && !pending && !unconfirmed ? deviceName(active) : status;
+
+            setText(caption, anchorName);
+            attr(
+                trigger,
+                'aria-label',
+                [t.label, status, track && !observation ? deviceName(active) : ''].filter(Boolean).join(': '),
+            );
+            attr(trigger, 'title', t.label + ' · ' + (track?.title || anchorName));
+            compactArt.render(track?.cover ?? '');
+            bigArt.render(track?.cover ?? '');
+            setText(heading, t.devices);
+            attr(close, 'aria-label', t.close);
+            attr(close, 'title', t.close);
+            attr(refresh, 'aria-label', t.refresh);
+            attr(refresh, 'title', t.refreshHint);
+            setText(title, track?.title || (track ? t.track : status));
+            attr(title, 'title', title.textContent || '');
+            setText(artist, track?.artist || '');
+            artist.hidden = !track?.artist;
+            timeline.hidden = !track || !(track.durationMs > 0);
+
+            if (track && !timeline.hidden) {
+                const position = Math.max(0, Math.min(track.durationMs, options.positionMs));
+
+                if (progress.max !== track.durationMs) {
+                    progress.max = track.durationMs;
+                }
+
+                if (progress.value !== position) {
+                    progress.value = position;
+                }
+
+                attr(progress, 'aria-label', t.progress);
+
+                const elapsed = asClock(position),
+                    total = asClock(track.durationMs);
+
+                attr(progress, 'aria-valuetext', elapsed + ' / ' + total);
+                setText(time, elapsed + ' / ' + total);
             }
-            takeOver.disabled=!snapshot.canTakeOver;
-            setText(takeOver,active?.local?t.here:track?.paused?t.transferPaused:t.takeOver);
-            const stateMessage=snapshot.transfer==='idle'?(snapshot.canTakeOver?'':track&&!active?.local?t.unavailableAction:''):
-                t[snapshot.transfer];
-            setText(message,stateMessage);message.hidden=!stateMessage;
-            setText(note,t.note);
+
+            const key = JSON.stringify([
+                t.devices,
+                devices,
+                canTakeOver,
+                track ? track.paused : null,
+                observation,
+                pending,
+                unconfirmed,
+            ]);
+
+            if (key !== deviceKey) {
+                deviceKey = key;
+
+                const focusedAction = doc.activeElement === local.action;
+                const localDevice = devices.find((d) => d.local);
+                const canAct =
+                    canTakeOver &&
+                    Boolean(localDevice?.online && localDevice.canPlay) &&
+                    !here &&
+                    !observation &&
+                    !pending;
+
+                local.action!.disabled = !canAct;
+
+                const actionLabel = track?.paused ? t.transferPaused : t.takeOver;
+                let localState = canAct ? actionLabel : t.localUnavailable;
+
+                if (localDevice?.online === false) {
+                    localState = t.offline;
+                } else if (here && track) {
+                    localState = observation || sourceState;
+                }
+
+                local.update(
+                    t.local,
+                    transferLabel || localState,
+                    'computer',
+                    localDevice?.online === false,
+                    canAct ? 'next' : here && !observation && !pending && !unconfirmed ? 'check' : undefined,
+                );
+
+                const remoteIds = new Set(devices.filter((d) => !d.local).map((d) => d.id));
+
+                for (const [id, entry] of remotes) {
+                    if (!remoteIds.has(id)) {
+                        entry.row.remove();
+                        remotes.delete(id);
+                    }
+                }
+
+                const ordered = [local.row];
+
+                for (const d of devices) {
+                    if (d.local) {
+                        continue;
+                    }
+
+                    let entry = remotes.get(d.id);
+
+                    if (!entry) {
+                        entry = deviceRow(false);
+                        remotes.set(d.id, entry);
+                    }
+
+                    const activeState = observation || (track ? sourceState : t.waiting);
+                    const remoteState = d.online ? (d.active ? activeState : t.viewOnly) : t.offline;
+
+                    entry.update(
+                        deviceName(d),
+                        remoteState,
+                        deviceIcon(d.type),
+                        !d.online,
+                        d.active && !observation && !pending && d.online ? 'check' : undefined,
+                    );
+
+                    if (d.active) {
+                        ordered.unshift(entry.row);
+                    } else {
+                        ordered.push(entry.row);
+                    }
+                }
+
+                for (let i = 0; i < ordered.length; i++) {
+                    if (list.children[i] !== ordered[i]) {
+                        list.insertBefore(ordered[i], list.children[i] ?? null);
+                    }
+                }
+
+                if (focusedAction && open) {
+                    const target = canAct ? local.action! : heading;
+
+                    if (doc.activeElement !== target) {
+                        target.focus({ preventScroll: true });
+                    }
+                }
+            }
+
+            const feedback =
+                transfer !== 'idle'
+                    ? t[transfer]
+                    : track && !here && !canTakeOver && !observation
+                      ? t.unavailableAction
+                      : '';
+
+            setText(message, feedback);
+            message.hidden = !feedback;
         },
-        destroy(){
-            doc.removeEventListener('pointerdown',onOutside,true);host.removeEventListener('keydown',onKey);
-            host.remove();style.remove();
+        destroy() {
+            doc.removeEventListener('pointerdown', outside, true);
+            host.removeEventListener('keydown', keydown);
+            host.removeEventListener('focusout', focusout);
+            host.remove();
+            style.remove();
+            remotes.clear();
         },
     };
 }

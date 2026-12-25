@@ -6,6 +6,33 @@ const pulsesyncDevConfig_js_1 = require('../pulsesyncDevConfig.js');
 const hex2hsl = require('./hex2hsl.js');
 const isMacOS = process.platform === 'darwin';
 
+const defaultMiniPlayerSize = { width: 380, height: 590 };
+const minimumMiniPlayerSize = { width: 275, height: 200 };
+
+function getMiniPlayerGeometry(screen, dimensions, position) {
+    const primary = screen.getPrimaryDisplay();
+    const hasPosition = Number.isFinite(position?.x) && Number.isFinite(position?.y);
+    const nearest = hasPosition ? screen.getDisplayNearestPoint({ x: Math.round(position.x), y: Math.round(position.y) }) ?? primary : primary;
+    const containsPoint = hasPosition && position.x >= nearest.workArea.x && position.y >= nearest.workArea.y &&
+        position.x < nearest.workArea.x + nearest.workArea.width && position.y < nearest.workArea.y + nearest.workArea.height;
+    const area = (containsPoint ? nearest : primary).workArea;
+    const minWidth = Math.min(minimumMiniPlayerSize.width, area.width);
+    const minHeight = Math.min(minimumMiniPlayerSize.height, area.height);
+    const clampDimension = (value, fallback, min, max) => Math.min(max, Math.max(min, Math.round(Number.isFinite(value) && value > 0 ? value : fallback)));
+    const width = clampDimension(dimensions?.width, defaultMiniPlayerSize.width, minWidth, area.width);
+    const height = clampDimension(dimensions?.height, defaultMiniPlayerSize.height, minHeight, area.height);
+    const clamp = (value, min, max) => Math.min(max, Math.max(min, Math.round(value)));
+    return {
+        width,
+        height,
+        minWidth,
+        minHeight,
+        ...(containsPoint
+            ? { x: clamp(position.x, area.x, area.x + area.width - width), y: clamp(position.y, area.y, area.y + area.height - height) }
+            : { center: true }),
+    };
+}
+
 class MiniPlayer {
     constructor() {
         this.window = null;
@@ -51,23 +78,8 @@ class MiniPlayer {
         }
 
         const dimensions = (this.lastSettingsState?.miniplayer?.saveDimensions ?? true) ? this.lastSettingsState?.miniplayer?.window : undefined;
-        let position = this.lastSettingsState?.miniplayer?.savePosition ? this.lastSettingsState?.miniplayer?.window : undefined;
-
-        const isWithinDisplayBounds = (pos, display) => {
-            const area = display.workArea;
-            return pos.x >= area.x && pos.y >= area.y && pos.x < area.x + area.width && pos.y < area.y + area.height;
-        };
-
-        if (Number.isFinite(position?.x) && Number.isFinite(position?.y)) {
-            const primaryDisplay = electron.screen.getPrimaryDisplay(),
-                nearestDisplay = electron.screen.getDisplayNearestPoint(position) ?? primaryDisplay;
-
-            if (!isWithinDisplayBounds(position, nearestDisplay)) {
-                position = undefined;
-            }
-        } else {
-            position = undefined;
-        }
+        const position = this.lastSettingsState?.miniplayer?.savePosition ? this.lastSettingsState?.miniplayer?.window : undefined;
+        const geometry = getMiniPlayerGeometry(electron.screen, dimensions, position);
 
         const allowedTrackColors = !this.lastSettingsState?.playerBarEnhancement?.disablePerTrackColors;
         const trackColor = this.lastPlayerState?.track?.derivedColors?.average;
@@ -75,11 +87,7 @@ class MiniPlayer {
         const backgroundColor = trackColor && allowedTrackColors ? hex2hsl(trackColor, 20).css : '#141414';
 
         const miniPlayerWindow = new electron.BrowserWindow({
-            width: dimensions?.width ?? 380,
-            height: dimensions?.height ?? 590,
-            minWidth: 275,
-            minHeight: 200,
-            ...(position ? { x: position.x, y: position.y } : { center: true }),
+            ...geometry,
             backgroundColor: backgroundColor,
             frame: isMacOS,
             resizable: true,
@@ -154,7 +162,26 @@ class MiniPlayer {
             }
         });
 
+        const keepWindowOnDisplay = () => {
+            if (miniPlayerWindow.isDestroyed() || this.window !== miniPlayerWindow) return;
+            const current = miniPlayerWindow.getBounds();
+            const next = getMiniPlayerGeometry(electron.screen, current, current);
+            const area = electron.screen.getPrimaryDisplay().workArea;
+            const bounds = {
+                x: next.center ? Math.round(area.x + (area.width - next.width) / 2) : next.x,
+                y: next.center ? Math.round(area.y + (area.height - next.height) / 2) : next.y,
+                width: next.width,
+                height: next.height,
+            };
+            miniPlayerWindow.setMinimumSize?.(next.minWidth, next.minHeight);
+            if (Object.keys(bounds).some((key) => bounds[key] !== current[key])) miniPlayerWindow.setBounds(bounds);
+        };
+        electron.screen.on('display-removed', keepWindowOnDisplay);
+        electron.screen.on('display-metrics-changed', keepWindowOnDisplay);
+
         miniPlayerWindow.on('closed', () => {
+            electron.screen.removeListener('display-removed', keepWindowOnDisplay);
+            electron.screen.removeListener('display-metrics-changed', keepWindowOnDisplay);
             clearTimeout(resizeTimer);
             clearTimeout(moveTimer);
             if (this.window === miniPlayerWindow) {

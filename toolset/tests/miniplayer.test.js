@@ -4,13 +4,14 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { loadMainModule } = require('./main-module-fixture.js');
 
-function fixture(scaleFactor, windowSettings, { savePosition = true, saveDimensions = true } = {}) {
+function fixture(scaleFactor, windowSettings, { savePosition = true, saveDimensions = true, primaryArea = { x: 0, y: 0, width: 1920, height: 1080 }, secondaryArea = { x: 1920, y: 0, width: 1920, height: 1080 } } = {}) {
     const saved = new Map();
     const settings = { miniplayer: { savePosition, saveDimensions, window: windowSettings } };
-    const screen = {
-        getPrimaryDisplay: () => ({ scaleFactor: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
-        getDisplayNearestPoint: () => ({ scaleFactor, workArea: { x: 1920, y: 0, width: 1920, height: 1080 } }),
-    };
+    let secondary = secondaryArea;
+    const screen = Object.assign(new EventEmitter(), {
+        getPrimaryDisplay: () => ({ scaleFactor: 1, workArea: primaryArea }),
+        getDisplayNearestPoint: () => ({ scaleFactor, workArea: secondary ?? primaryArea }),
+    });
     class BrowserWindow extends EventEmitter {
         constructor(options) {
             super();
@@ -22,6 +23,8 @@ function fixture(scaleFactor, windowSettings, { savePosition = true, saveDimensi
         getPosition() {
             return [this.options.x, this.options.y];
         }
+        getBounds() { return { x: this.options.x ?? 0, y: this.options.y ?? 0, width: this.options.width, height: this.options.height }; }
+        setBounds(bounds) { Object.assign(this.options, bounds); }
         isDestroyed() {
             return false;
         }
@@ -36,7 +39,7 @@ function fixture(scaleFactor, windowSettings, { savePosition = true, saveDimensi
     });
     const mini = new MiniPlayer();
     mini.updateSettingsState(settings);
-    return { mini, saved };
+    return { mini, saved, screen, unplug() { secondary = null; screen.emit('display-removed', {}, {}); } };
 }
 
 for (const factor of [1, 1.25, 1.5, 2]) {
@@ -69,4 +72,35 @@ test('disabling saved position still restores the size without applying display 
     const window = mini.createMiniPlayer();
     assert.equal(window.options.center, true);
     assert.deepEqual(window.getSize(), [600, 450]);
+});
+
+test('restoring a mini-player near the bottom right keeps its entire window on the saved display', () => {
+    const { mini } = fixture(1.5, { x: 3800, y: 1040, width: 600, height: 450 });
+    const window = mini.createMiniPlayer();
+    assert.deepEqual(window.getBounds(), { x: 3240, y: 630, width: 600, height: 450 });
+});
+
+test('a saved large window is constrained to the remaining monitor after unplug', () => {
+    const { mini } = fixture(1, { x: 2500, y: 0, width: 1600, height: 1000 }, {
+        primaryArea: { x: 0, y: 0, width: 800, height: 600 }, secondaryArea: null,
+    });
+    const window = mini.createMiniPlayer();
+    assert.deepEqual(window.getSize(), [800, 600]);
+    assert.equal(window.options.center, true);
+});
+
+test('invalid saved dimensions are replaced with defaults rather than passed to Electron', () => {
+    const { mini } = fixture(1, { x: 2030, y: 80, width: -1, height: Number.NaN });
+    assert.deepEqual(mini.createMiniPlayer().getSize(), [380, 590]);
+});
+
+test('an open mini-player moves onto the remaining screen and unregisters display listeners on close', () => {
+    const { mini, screen, unplug } = fixture(1.5, { x: 2030, y: 80, width: 600, height: 450 });
+    const window = mini.createMiniPlayer();
+    assert.equal(screen.listenerCount('display-removed'), 1);
+    unplug();
+    assert.deepEqual(window.getBounds(), { x: 660, y: 315, width: 600, height: 450 });
+    window.emit('closed');
+    assert.equal(screen.listenerCount('display-removed'), 0);
+    assert.equal(screen.listenerCount('display-metrics-changed'), 0);
 });

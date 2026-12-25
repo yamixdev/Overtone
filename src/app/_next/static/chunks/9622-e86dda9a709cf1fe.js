@@ -1440,10 +1440,14 @@
             class O {
                 takeLinkInitialObservation() {
                     const initial = this.linkInitialObservation;
-                    this.linkInitialObservation = null;
-                    return initial && Date.now() - initial.receivedAt <= 30000 && this.isUpdateFullStateCompleted ? initial.raw : null;
+                    if (!initial || !this.isUpdateFullStateCompleted || Date.now() - initial.receivedAt > 600000) return null;
+                    return initial.raw;
+                }
+                enableLinkObservation() {
+                    this.linkObservationEnabled = true;
                 }
                 forgetLinkInitialObservation() {
+                    this.linkObservationEnabled = false;
                     this.linkInitialObservation = null;
                 }
                 get isActive() {
@@ -1474,7 +1478,11 @@
                     // Link retains its explicit request response. A partial acknowledgement is not a full native player state.
                     const raw = e.rawData;
                     if (!raw?.player_state?.status || !raw?.player_state?.player_queue ||
-                        !Array.isArray(raw.devices)) return;
+                        !Array.isArray(raw.devices)) {
+                        // Never replay an older full snapshot across a later, incomplete change of owner or track.
+                        if (raw && ('active_device_id_optional' in raw || raw.player_state || Array.isArray(raw.devices))) this.linkInitialObservation = null;
+                        return;
+                    }
                     // for PulseSync: BEGIN forward state changes from other Ynison devices to the desktop bridge
                     const sourceDeviceId = e.rawData?.player_state?.status?.version?.device_id;
                     if (sourceDeviceId && sourceDeviceId !== this.deviceConfig.info.device_id) {
@@ -1483,7 +1491,7 @@
                     // for PulseSync: END forward state changes from other Ynison devices to the desktop bridge
                     let t = this.getMessageContext(e);
                     this.updateFullStateCompletion(t);
-                    if (this.linkInitialObservation === undefined && this.isUpdateFullStateCompleted)
+                    if (this.linkObservationEnabled && this.isUpdateFullStateCompleted)
                         this.linkInitialObservation = { raw: projectLinkInitialObservation(raw), receivedAt: Date.now() };
                     if (!this.shouldIgnoreMessage(t)) {
                         let i = this.processMessageState(e, t);
@@ -1630,7 +1638,7 @@
                 }
                 onDisconnected() {
                     ((this.isUpdateFullStateCompleted = !1), (this.updateFullStateMessageRid = null));
-                    this.forgetLinkInitialObservation();
+                    this.linkInitialObservation = null;
                 }
                 interceptActivity() {
                     let e = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : u.sO.INTERCEPT_EAGER;
@@ -1725,7 +1733,8 @@
                             this.logger.error('[Ynison] Hub error: '.concat(e.error.message), Object.assign({}, e));
                         }));
                     this.localState = createLocalYnisonState(this, e.multiAuthUserId);
-                    this.linkInitialObservation = window.OVERTONE_LINK_INITIAL_ENABLED === true ? undefined : null;
+                    this.linkObservationEnabled = window.OVERTONE_LINK_INITIAL_ENABLED === true;
+                    this.linkInitialObservation = null;
                 }
             }
             class R {

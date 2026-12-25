@@ -33,7 +33,7 @@ const frame = ({ active = 'browser', track = 't1', writer = active, stamp = 1000
 
 function fixture() {
     assert.equal(typeof createOvertoneLinkController, 'function', 'Overtone Link controller has not been implemented');
-    let now = 1000, listener, requestCount = 0, subscriptions = 0, eligible = true, localReady = false, localTrack = 't1';
+    let now = 1000, localPosition = 20000, listener, requestCount = 0, subscriptions = 0, eligible = true, localReady = false, localTrack = 't1';
     const timers = new Map(), controller = createOvertoneLinkController({
         now: () => now,
         schedule: (callback, delay) => { const key = Symbol(); timers.set(key, {callback, at:now+delay}); return key; },
@@ -44,7 +44,7 @@ function fixture() {
         subscribe(callback) { subscriptions++; listener = callback; return () => { subscriptions--; if (listener === callback) listener = null; }; },
         canTakeOver: () => eligible,
         requestLocal: () => { requestCount++; return true; },
-        readLocalState: () => ({ trackId: localTrack, paused: !localReady, ready: localReady }),
+        readLocalState: () => ({ trackId: localTrack, paused: !localReady, ready: localReady, positionMs: localPosition }),
     };
     const detach = controller.attach(native);
     const emit = state => listener?.({ type: 'state', raw: state, ready: true });
@@ -55,6 +55,7 @@ function fixture() {
         disconnected(){listener?.({type:'connection',online:false});},
         setEnabled(value){controller.setEnabled(value);},
         setEligible(value){eligible=value;},
+        setPosition(value){localPosition=value;controller.refresh();},
         setLocalReady(value, track='t1'){localReady=value;localTrack=track;controller.refresh();},
     };
 }
@@ -139,7 +140,7 @@ test('timeout never plays, retransmits or rolls back, and requires a fresh packe
 test('source changes, disconnects, stale data and unavailable eligibility abort or deny handoff', () => {
     const f=activeFixture();
     f.setEligible(false); assert.equal(f.controller.requestLocal(),false);
-    f.setEligible(true); f.advance(35000); assert.equal(f.controller.requestLocal(),false);
+    f.setEligible(true); f.advance(105000); assert.equal(f.controller.requestLocal(),false);
     f.emit(frame({stamp:50000}));assert.equal(f.controller.requestLocal(),true);
     f.emit(frame({track:'different',stamp:51000}));
     assert.equal(f.controller.getSnapshot().transfer,'changed');
@@ -225,14 +226,14 @@ test('status-only updates from the same active device reflect pause and position
     const track=f.controller.getSnapshot().track;
     assert.equal(track.id,'t1');assert.equal(track.paused,true);assert.equal(track.progressMs,30000);
 });
-test('position advances only while playing, caps at duration and does not invent progress past the freshness horizon', () => {
+test('position advances only while playing and never exceeds the known track duration', () => {
     const { linkPosition }=require('../../webModules/pulsesyncRuntime/src/features/overtoneLinkState.ts');
     const f=activeFixture();
     const track=f.controller.getSnapshot().track;
     assert.equal(linkPosition(track,2000),21000);
     assert.equal(linkPosition({...track,paused:true},2000),20000);
     assert.equal(linkPosition({...track,progressMs:115000},10000),120000);
-    assert.equal(linkPosition(track,100000),50000);
+    assert.equal(linkPosition(track,100000),119000);
 });
 test('a repeated server snapshot keeps its original progress anchor instead of jumping backwards', () => {
     const { linkPosition }=require('../../webModules/pulsesyncRuntime/src/features/overtoneLinkState.ts');
@@ -280,4 +281,76 @@ test('native initial snapshot projection keeps only the active track, device lab
     assert.equal(result.player_state.player_queue.playable_list.length,1);
     assert.equal(result.player_state.player_queue.playable_list[0].playable_id,'t1');
     assert.doesNotMatch(JSON.stringify(result),/privateFixture|never copy|OTHER/);
+});
+
+function nativeLinkBufferFixture() {
+    // Execute the shipped V1 receive path, not a hand-built Link source. The UI can mount after
+    // both the initial (empty) reply and the browser's first playing update.
+    const source=fs.readFileSync(path.resolve(__dirname,'../../src/app/_next/static/chunks/9622-e86dda9a709cf1fe.js'),'utf8');
+    const start=source.indexOf('function projectLinkInitialObservation(raw)'),end=source.indexOf('class R {',start);
+    assert.ok(start>=0&&end>start);
+    const Native=vm.runInNewContext(source.slice(start,end)+'\nO',{window:{},Date});
+    const client=Object.create(Native.prototype);
+    Object.assign(client,{deviceConfig:{info:{device_id:'local'}}, variables:{}, stateController:{currentState:{active_device_id_optional:''}},
+        linkObservationEnabled:true,linkInitialObservation:undefined,updateFullStateMessageRid:'join',
+        shouldIgnoreMessage:()=>true});
+    const packet=raw=>client.onMessageReceived({rawData:raw});
+    return {client,packet};
+}
+test('joining an already playing browser replays the newest server frame, not the empty join reply', () => {
+    const {client,packet}=nativeLinkBufferFixture();
+    packet({...frame({active:null,devices:[device('local','WEB_DESKTOP'),device('phone','ANDROID',{is_offline:true})]}),rid:'join'});
+    packet(frame());
+    const observation=client.takeLinkInitialObservation();
+    assert.equal(observation.active_device_id_optional,'browser');
+    assert.equal(observation.player_state.player_queue.playable_list[0].playable_id,'t1');
+    assert.deepEqual(Array.from(observation.devices,d=>d.info.device_id),['browser','local']);
+});
+test('reconnect discards the old owner, but still buffers the new session when Link remains enabled', () => {
+    const {client,packet}=nativeLinkBufferFixture();packet({...frame(),rid:'join'});
+    client.onDisconnected();
+    assert.equal(client.takeLinkInitialObservation(),null);
+    client.updateFullStateMessageRid='rejoin';
+    packet({...frame({active:'phone',track:'t2',devices:[device('phone','ANDROID'),device('local','WEB_DESKTOP')]}),rid:'rejoin'});
+    assert.equal(client.takeLinkInitialObservation()?.active_device_id_optional,'phone');
+    client.forgetLinkInitialObservation(); packet(frame());
+    assert.equal(client.takeLinkInitialObservation(),null,'do not buffer any server data while opted out');
+});
+test('a queue-only change waits for status and combines both without exposing the previous playback', () => {
+    const f=activeFixture();
+    const next=frame({track:'t2',stamp:2000});
+    f.emit({player_state:{player_queue:next.player_state.player_queue}});
+    assert.equal(f.controller.getSnapshot().canTakeOver,false);
+    f.emit({player_state:{status:next.player_state.status}});
+    assert.equal(f.controller.getSnapshot().track?.id,'t2');
+    assert.equal(f.controller.getSnapshot().canTakeOver,true);
+});
+test('a quiet playing browser is still reachable mid-track but expires at the predicted end', () => {
+    const f=activeFixture(); f.advance(45000);
+    assert.equal(f.controller.getSnapshot().canTakeOver,true);
+    const {linkPosition}=require('../../webModules/pulsesyncRuntime/src/features/overtoneLinkState.ts');
+    assert.equal(linkPosition(f.controller.getSnapshot().track,46000),65000);
+    f.advance(55001);
+    assert.equal(f.controller.getSnapshot().stale,true);
+    assert.equal(f.controller.requestLocal(),false);
+});
+
+test('the local player at the right track but wrong position cannot confirm a handoff', () => {
+    const f=activeFixture();f.advance(6000);assert.equal(f.controller.requestLocal(),true);
+    f.emit(frame({active:'local',stamp:7000}));f.setLocalReady(true);
+    assert.equal(f.controller.getSnapshot().transfer,'confirming','20s is too early after the remote reached 26s');
+    f.setPosition(26000);
+    assert.equal(f.controller.getSnapshot().transfer,'complete');
+});
+
+test('one local cursor correction after ACK, never before, and success waits for measured position', () => {
+    const f=activeFixture(),seeks=[];
+    f.native.alignLocalPosition=(id,album,ms)=>seeks.push([id,album,ms]);
+    f.advance(6000); f.controller.requestLocal(); f.setLocalReady(true);
+    assert.deepEqual(seeks,[]);
+    f.emit(frame({active:'local',stamp:7000}));f.controller.refresh();
+    assert.deepEqual(seeks,[['t1','',26000]]);
+    assert.equal(f.controller.getSnapshot().transfer,'confirming');
+    f.setPosition(26000);
+    assert.equal(f.controller.getSnapshot().transfer,'complete');
 });

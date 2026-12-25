@@ -5619,7 +5619,7 @@
             const pulseSyncUseYnisonV2 = (experiments) => pulseSyncYnisonV2LocalRestoreSupported && experiments.checkExperiment(sT.z.WebNextYnisonV2, 'on');
             // for PulseSync: END retain the native Ynison V1 contract until local restore supports V2
             // for PulseSync: BEGIN explicit Overtone Link V1 adapter
-            function createOvertoneLinkNativeSource(client, canUse, readPlayback) {
+            function createOvertoneLinkNativeSource(client, canUse, readPlayback, seekLocal) {
                 const localDeviceId = client.deviceConfig.info.device_id;
                 const connected = () => client.connector.state?.connectionState?.value === 'CONNECTED';
                 const localStatus = () => readPlayback()?.playerState?.status?.value;
@@ -5634,6 +5634,7 @@
                     canTakeOver,
                     forgetInitial: () => client.forgetLinkInitialObservation?.(),
                     subscribe(listener) {
+                        client.enableLinkObservation?.();
                         const cleanups = [
                             client.connector.on('RECEIVE_MESSAGE', (message) => listener({
                                 type: 'state', raw: message.rawData, ready: client.isUpdateFullStateCompleted,
@@ -5648,7 +5649,9 @@
                         ];
                         listener({ type: 'connection', online: connected() });
                         const initial = client.takeLinkInitialObservation?.();
-                        if (initial && connected()) listener({ type: 'state', raw: initial, ready: true });
+                        if (initial && connected()) listener({
+                            type: 'state', raw: initial, ready: true, receivedAt: client.linkInitialObservation?.receivedAt,
+                        });
                         return () => cleanups.forEach((cleanup) => cleanup());
                     },
                     requestLocal() {
@@ -5657,15 +5660,24 @@
                         client.connector.updateActiveDevice({ device_id_optional: localDeviceId }, undefined, true);
                         return true;
                     },
+                    alignLocalPosition(trackId, albumId, positionMs) {
+                        if (typeof seekLocal !== 'function' || !canUse() || !connected() || !client.isActive ||
+                            client.isSpectator || !Number.isFinite(positionMs) || positionMs < 0) return;
+                        const local = this.readLocalState();
+                        if (!local?.ready || local.trackId !== trackId || (albumId && local.albumId !== albumId)) return;
+                        Promise.resolve(seekLocal(positionMs / 1000)).catch(() => {});
+                    },
                     readLocalState() {
                         const snapshot = client.stateController.getLocalPlaybackSnapshot?.()?.playerState;
                         const queue = snapshot?.player_queue;
                         const item = queue?.playable_list?.[queue.current_playable_index];
-                        const status = localStatus();
-                        if (!item?.playable_id || !['playing', 'paused'].includes(status)) return null;
+                        const player = readPlayback()?.playerState;
+                        const status = player?.status?.value;
+                        const position = player?.progress?.value?.position;
+                        if (!item?.playable_id || !['playing', 'paused'].includes(status) || !Number.isFinite(position)) return null;
                         return {
                             trackId: String(item.playable_id), albumId: String(item.album_id_optional ?? ''),
-                            paused: status === 'paused', ready: true,
+                            paused: status === 'paused', ready: true, positionMs: Math.round(position * 1000),
                         };
                     },
                 };
@@ -16422,13 +16434,12 @@
                      if (!s || n) return;
                      let detach;
                      const register = () => {
-                         if (typeof window.__OVERTONE_LINK_REGISTER_NATIVE__ !== 'function') return;
-                         detach?.();
+                         if (detach || typeof window.__OVERTONE_LINK_REGISTER_NATIVE__ !== 'function') return;
                          detach = window.__OVERTONE_LINK_REGISTER_NATIVE__(
                              createOvertoneLinkNativeSource(s,
                                  () => !n && o && h.isAuthorized && !f.isFreeUser && linkSonataState?.shouldApplyYnisonState &&
                                      !window.YNISON_INTERCEPT_PLAYBACK && typeof s.stateController.getLocalPlaybackSnapshot === 'function',
-                                 () => window.sonataState),
+                                 () => window.sonataState, position => t.playbackController.getPlayback(A.MAIN).setProgress(position)),
                          );
                      };
                      register();

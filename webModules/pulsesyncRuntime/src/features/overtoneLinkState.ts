@@ -1,5 +1,6 @@
 export const OVERTONE_LINK_SETTING = 'modSettings.overtoneLink.enabled';
 const freshnessMs = 30_000;
+const maxPlayingObservationMs = 10 * 60_000;
 const transferTimeoutMs = 8_000;
 const maxDevices = 100;
 
@@ -15,7 +16,7 @@ export type LinkSnapshot = {
 };
 export type LinkNativeEvent =
     | { type: 'connection'; online: boolean }
-    | { type: 'state'; raw: unknown; ready: boolean }
+    | { type: 'state'; raw: unknown; ready: boolean; receivedAt?: number }
     | { type: 'request-lost' };
 export type LinkNativeSource = {
     localDeviceId: string;
@@ -23,7 +24,8 @@ export type LinkNativeSource = {
     canTakeOver(): boolean;
     requestLocal(): boolean;
     forgetInitial?(): void;
-    readLocalState(): { trackId: string; albumId?: string; paused: boolean; ready: boolean } | null;
+    alignLocalPosition?(trackId: string, albumId: string, positionMs: number): void;
+    readLocalState(): { trackId: string; albumId?: string; paused: boolean; ready: boolean; positionMs: number } | null;
 };
 type Version = { writer: string; timestamp: number };
 type Clock = {
@@ -82,25 +84,34 @@ function normalizeStatus(status: Record<string, unknown>, receivedAt: number) {
     const sampledAt = stamp !== undefined && stamp <= receivedAt && receivedAt - stamp <= durationMs / speed + freshnessMs ? stamp : receivedAt;
     return { progressMs: Math.min(durationMs, progressMs), durationMs, speed, paused: status.paused, sampledAt, observedAt: receivedAt };
 }
-function normalTrack(queue: Record<string, unknown>, status: Record<string, unknown>, receivedAt: number): LinkTrack | null {
+function readCurrentItem(queue: Record<string, unknown>) {
     if (!Array.isArray(queue.playable_list) || queue.playable_list.length > 10_000 ||
         typeof queue.current_playable_index !== 'number' || !Number.isInteger(queue.current_playable_index)) return null;
     const item = record(queue.playable_list[queue.current_playable_index]);
     const id = text(item?.playable_id), context = text(queue.entity_type, 48);
-    const playback = normalizeStatus(status, receivedAt);
-    if (!id || !item || !playback) return null;
+    if (!id || !item) return null;
     return {
         id, albumId: text(item.album_id_optional), title: text(item.title), artist: text(item.artist_name ?? item.artist_title),
         cover: text(item.cover_url_optional, 1024), context: item.playable_type === 'TRACK' ? context : 'UNSUPPORTED',
-        ...playback,
     };
-}function supportedTrack(track: LinkTrack) {
+}
+
+function supportedTrack(track: LinkTrack) {
     // Don't silently replace local uploads, generative radio, video, or unknown queues during a handoff.
     return ['ALBUM', 'ARTIST', 'PLAYLIST', 'RADIO', 'VARIOUS'].includes(track.context) && !track.id.startsWith('generative');
 }
 
+function validUntil(track: LinkTrack) {
+    // V1 sends changes, not periodic playback heartbeats. A connected, unpaused sample
+    // remains useful up to its predicted end, but never indefinitely after a silent socket.
+    return track.paused ? track.observedAt + freshnessMs : Math.min(
+        track.observedAt + maxPlayingObservationMs,
+        track.sampledAt + (track.durationMs - track.progressMs) / track.speed,
+    );
+}
+
 export function linkPosition(track: LinkTrack, now = Date.now()) {
-    const elapsed = track.paused ? 0 : Math.max(0, Math.min(now, track.observedAt + freshnessMs) - track.sampledAt);
+    const elapsed = track.paused ? 0 : Math.max(0, Math.min(now, validUntil(track)) - track.sampledAt);
     return Math.max(0, Math.min(track.durationMs, track.progressMs + elapsed * track.speed));
 }
 
@@ -109,9 +120,10 @@ export function createOvertoneLinkController(time: Clock = clock) {
     let preferenceKnown = false, enabled = false, online = false, ready = false, activeId: string | null = null;
     let devices: LinkDevice[] = [], track: LinkTrack | null = null;
     let queueVersion: Version | null = null, statusVersion: Version | null = null;
-    let trackReceivedAt = -Infinity, sequence = 0, blockedThrough = -1, generation = 0;
+    let item: ReturnType<typeof readCurrentItem> = null, playback: ReturnType<typeof normalizeStatus> = null;
+    let sequence = 0, blockedThrough = -1, generation = 0;
     let transfer: LinkTransfer = 'idle';
-    let pending: { sourceId: string; trackKey: string; paused: boolean; timer: unknown } | null = null;
+    let pending: { sourceId: string; trackKey: string; paused: boolean; positionMs: number; requestedAt: number; speed: number; seekIssued: boolean; timer: unknown } | null = null;
     const listeners = new Set<() => void>();
 
     function emit() {
@@ -131,12 +143,12 @@ export function createOvertoneLinkController(time: Clock = clock) {
         devices = [];
         track = null;
         queueVersion = statusVersion = null;
-        trackReceivedAt = -Infinity;
+        item = playback = null;
         sequence = 0;
         blockedThrough = -1;
     }
     function stale() {
-        return !online || !ready || !track || time.now() - trackReceivedAt > freshnessMs;
+        return !online || !ready || !track || time.now() >= validUntil(track);
     }
     function canTakeOver() {
         if (!enabled || !source || !activeId || activeId === source.localDeviceId || stale() || pending ||
@@ -150,8 +162,20 @@ export function createOvertoneLinkController(time: Clock = clock) {
         if (!pending || transfer !== 'confirming' || !source || activeId !== source.localDeviceId || !track) return;
         let local: ReturnType<LinkNativeSource['readLocalState']>;
         try { local = source.readLocalState(); } catch { return; }
-        if (local?.ready && local.trackId === track.id &&
-            (!track.albumId || local.albumId === track.albumId) && local.paused === pending.paused) finish('complete');
+        // A server ACK and the right track do not prove the cursor moved. Accept time
+        // spent switching devices, but never declare success if a song restarted at zero.
+        const elapsed = pending.paused ? 0 : Math.max(0, time.now() - pending.requestedAt) * pending.speed;
+        if (!local?.ready || local.trackId !== track.id || !Number.isFinite(local.positionMs) ||
+            (track.albumId && local.albumId !== track.albumId) || local.paused !== pending.paused) return;
+        const latestPosition = Math.min(track.durationMs, pending.positionMs + elapsed);
+        if (local.positionMs >= pending.positionMs - 2000 && local.positionMs <= latestPosition + 2000) {
+            finish('complete');
+        } else if (local.positionMs < pending.positionMs - 2000 && !pending.seekIssued && source.alignLocalPosition) {
+            // The native V1 reply may contain progress at the last pause/seek, not at takeover.
+            // Correct only an early cursor, once, on this device after authenticated ownership.
+            pending.seekIssued = true;
+            try { source.alignLocalPosition(track.id, track.albumId, latestPosition); } catch { /* Wait for actual local confirmation. */ }
+        }
     }
     function update(event: LinkNativeEvent) {
         if (event.type === 'connection') {
@@ -177,19 +201,22 @@ export function createOvertoneLinkController(time: Clock = clock) {
         if (ownerChanged) {
             track = null;
             queueVersion = statusVersion = null;
-            trackReceivedAt = -Infinity;
+            item = playback = null;
+            if (!pending) finish('idle');
         }
+        const receivedAt = Number.isFinite(event.receivedAt) ? Math.min(time.now(), event.receivedAt!) : time.now();
         const player = record(data.player_state);
         const queue = record(player?.player_queue), status = record(player?.status);
         if (activeId && (queue || status)) {
             const nextQueue = version(queue?.version), nextStatus = version(status?.version);
             if (!older(queueVersion, nextQueue) && !older(statusVersion, nextStatus)) {
-                let next: LinkTrack | null = null;
-                if (queue && status) next = normalTrack(queue, status, time.now());
-                else if (status && !queue && track) {
-                    const playback = normalizeStatus(status, time.now());
-                    if (playback) next = { ...track, ...playback };
+                if (queue) {
+                    const nextItem = readCurrentItem(queue);
+                    if (!nextItem || (item && (item.id !== nextItem.id || item.albumId !== nextItem.albumId))) playback = null;
+                    item = nextItem;
                 }
+                if (status) playback = normalizeStatus(status, receivedAt);
+                const next = item && playback ? { ...item, ...playback } : null;
                 // A repeated snapshot must not re-anchor the same position to its later receive time.
                 if (next && track && trackIdentity(next) === trackIdentity(track) && statusVersion && nextStatus &&
                     statusVersion.writer === nextStatus.writer && statusVersion.timestamp === nextStatus.timestamp &&
@@ -198,10 +225,10 @@ export function createOvertoneLinkController(time: Clock = clock) {
                 if (queue) queueVersion = nextQueue;
                 if (status) statusVersion = nextStatus;
                 track = next;
-                if (next) { trackReceivedAt = time.now(); sequence++; }
-                else trackReceivedAt = -Infinity;
+                if (next) sequence++;
             }
-        }        if (!activeId) track = null;
+        }
+        if (!activeId) track = null;
         if (pending) {
             const key = trackIdentity(track);
             if (activeId !== pending.sourceId && activeId !== source.localDeviceId) finish('changed', true);
@@ -280,7 +307,9 @@ export function createOvertoneLinkController(time: Clock = clock) {
                 finish('timeout', true);
                 emit();
             }, transferTimeoutMs);
-            pending = { sourceId: activeId, trackKey: key, paused: track.paused, timer };
+            const requestedAt = time.now();
+            pending = { sourceId: activeId, trackKey: key, paused: track.paused, positionMs: linkPosition(track, requestedAt),
+                requestedAt, speed: track.speed, seekIssued: false, timer };
             transfer = 'requesting';
             let sent = false;
             try { sent = source.requestLocal(); } catch { sent = false; }

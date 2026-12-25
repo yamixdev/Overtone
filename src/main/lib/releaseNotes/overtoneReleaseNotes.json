@@ -1,5 +1,27 @@
 [
     {
+        "version": "1.7.0",
+        "date": "2026-12-25",
+        "paragraphs": [
+            "Перешли на Яндекс Музыку 5.133.2. Перенесли настройки Overtone, оформление «Моей волны» и поддержку дополнений на новую версию. Для восстановления воспроизведения пока используем совместимый Ynison V1; экспериментальный V2 не включён.",
+            "Клиент теперь принимает новый формат идентификаторов плейлистов. Это исправляет один из случаев, когда при переходе из подборок вместо плейлиста открывалась страница «Ничего не нашлось».",
+            "Исправили повторный вход в Last.fm после выхода из аккаунта. Лайки и их снятие больше не применяются к соседнему треку из-за запоздалого ответа. Скробблинг и статус «Сейчас играет» не зависят от дополнительных методов Last.fm; синхронизация лайков зависит от Pro-доступа владельца API-ключа.",
+            "Мини-плеер сохраняет размер при разном масштабе экрана и возвращается на доступный монитор, если второй отключить. Если глобальная горячая клавиша уже занята, Overtone сообщает о конфликте и сохраняет старую работающую комбинацию.",
+            "При переносе кэша старые файлы удаляются только после проверки новой копии. Если прежний диск недоступен, можно выбрать другое расположение или вернуться к каталогу по умолчанию, не теряя остальные настройки.",
+            "Улучшили стабильность дополнений: одинаковые параллельные запросы объединяются, подписки освобождаются при выгрузке, а запоздалые ответы от отменённых операций игнорируются. Аудиоанализатор дополнений получает нужное количество последних отсчётов до нормализации громкости, не меняя визуализацию «Моей волны».",
+            "Расширили автоматические проверки клиента: теперь они запускаются для pull request и перед сборкой релиза."
+        ],
+        "paragraphsEn": [
+            "Overtone now uses Yandex Music 5.133.2. We've ported Overtone's settings, My Vibe styling and addon support to the new version. Playback state restoration still uses the compatible Ynison V1 protocol; the experimental V2 path is not enabled.",
+            "The client now accepts the newer playlist identifier format. This fixes one case where opening a playlist from a recommendation led to a 'Nothing found' page instead.",
+            "Fixed signing back into Last.fm after logging out. Delayed responses no longer apply a like or unlike to the next track. Scrobbling and now-playing updates are independent of optional Last.fm methods; like synchronization depends on Pro access for the API key owner.",
+            "The mini-player preserves its size across display scaling settings and moves back to an available display if a second monitor is disconnected. If a global shortcut is already taken, Overtone reports the conflict and keeps the previous working shortcut.",
+            "When moving the cache, old files are removed only after the new copy is verified. If the previous drive is unavailable, you can choose a different location or return to the default directory without losing unrelated settings.",
+            "Improved addon stability: identical concurrent requests are combined, subscriptions are released when addons unload, and late responses from cancelled operations are ignored. Addons can read the requested number of recent audio samples before loudness normalization without changing My Vibe's visualization.",
+            "Expanded automated client checks to run on pull requests and before release builds."
+        ]
+    },
+    {
         "version": "1.6.1",
         "date": "2026-12-05",
         "paragraphs": [

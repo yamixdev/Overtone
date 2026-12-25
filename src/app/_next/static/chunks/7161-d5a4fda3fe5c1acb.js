@@ -1488,8 +1488,9 @@
                 $ = L(17643),
                 Z = L.n($);
             // for PulseSync: BEGIN display local Overtone release notes
-            const overtoneNoteDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' });
-            const OvertoneNotes = ({ entries, unseenVersion }) => {
+            const OvertoneNotes = ({ entries, unseenVersion, language }) => {
+                const english = String(language ?? '').toLowerCase().startsWith('en');
+                const overtoneNoteDate = new Intl.DateTimeFormat(english ? 'en-US' : 'ru-RU', { dateStyle: 'long', timeZone: 'UTC' });
                 (0, o.useEffect)(() => {
                     if (!unseenVersion) return;
                     const acknowledgeWhenVisible = () => {
@@ -1503,7 +1504,7 @@
                     acknowledgeWhenVisible();
                     return () => document.removeEventListener('visibilitychange', acknowledgeWhenVisible);
                 }, [unseenVersion]);
-                return entries.map(({ version, date, paragraphs }) =>
+                return entries.map(({ version, date, paragraphs, paragraphsEn }) =>
                     (0, l.jsxs)(
                         'div',
                         {
@@ -1511,7 +1512,7 @@
                             children: [
                                 (0, l.jsx)(L(97674).t, { variant: 'h4', className: (0, C.$)(Z().version, Z().important), children: version }),
                                 (0, l.jsx)('time', { className: 'OvertoneReleaseNotes_date', dateTime: date, children: overtoneNoteDate.format(new Date(date)) }),
-                                ...paragraphs.map((paragraph) => (0, l.jsx)('p', { className: 'OvertoneReleaseNotes_paragraph', children: paragraph }, paragraph)),
+                                ...(english && paragraphsEn ? paragraphsEn : paragraphs).map((paragraph) => (0, l.jsx)('p', { className: 'OvertoneReleaseNotes_paragraph', children: paragraph }, paragraph)),
                             ],
                         },
                         version,
@@ -1536,6 +1537,7 @@
                         s = (0, B.C)();
                     const hasOvertoneNotes = Boolean(overtone?.entries.length);
                     const showOvertone = hasOvertoneNotes && source === 'overtone';
+                    const english = String(o ?? '').toLowerCase().startsWith('en');
                     return (0, l.jsx)(M.a, {
                         title: r({ id: 'desktop.release-notes-modal-title' }),
                         open: L.isOpened,
@@ -1556,9 +1558,9 @@
                             (0, l.jsx)('div', {
                                 className: 'OvertoneReleaseNotes_sources',
                                 role: 'group',
-                                'aria-label': 'Источник заметок об обновлении',
+                                'aria-label': english ? 'Release notes source' : 'Источник заметок об обновлении',
                                 children: [
-                                    ['yandex', 'Яндекс Музыка'],
+                                    ['yandex', english ? 'Yandex Music' : 'Яндекс Музыка'],
                                     ['overtone', 'Overtone'],
                                 ].map(([id, label]) =>
                                     (0, l.jsx)(
@@ -1584,6 +1586,7 @@
                                 children: showOvertone
                                     ? (0, l.jsx)(OvertoneNotes, {
                                           entries: overtone.entries,
+                                          language: o,
                                           unseenVersion: L.isOpened && overtone.showOnStartup ? overtone.currentVersion : null,
                                       })
                                     : t?.length
@@ -1619,7 +1622,7 @@
                                         })
                                       : (0, l.jsx)('p', {
                                             className: 'OvertoneReleaseNotes_paragraph',
-                                            children: 'Заметки Яндекс Музыки пока недоступны.',
+                                            children: english ? 'Yandex Music release notes are not available yet.' : 'Заметки Яндекс Музыки пока недоступны.',
                                         }),
                             },
                             showOvertone ? 'overtone' : 'yandex',

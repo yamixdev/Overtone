@@ -8445,7 +8445,6 @@
                             },
                             sonataState: h,
                             experiments: C,
-                            vibe: pulseSyncMigration_y_10,
                             words: y,
                         } = (0, L.g)(),
                         S = !r && u.hasPlus && n === W.Z.main.href && C.checkExperiment(Y.z.WebNextProductWithoutRecommendation, 'on') && c.isPassed,
@@ -8496,8 +8495,6 @@
                         P = rd().root_withBarBelow,
                         R = rd().root;
                     if (I) {
-                        var pulseSyncMigration_L_14;
-                        let e = pulseSyncMigration_y_10.isShuffleVibe && h.isVibeContext;
                         // for PulseSync: BEGIN keep native gradient transitions with cover colors
                         const nativePalette = waveCoverPalette ? null : pulseSyncNativeWavePalette;
                         const isPlaying = h.isPlaying && !y.bigCardPanel.isOpened;

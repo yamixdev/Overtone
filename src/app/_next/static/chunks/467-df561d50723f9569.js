@@ -706,10 +706,10 @@
                         tB = (0, y.c)(
                             () =>
                                 (ej.isSyncLyricsAvailable ||
-                                    eT.isSyncLyricsAvailableWithOfflineFeature ||
-                                    eT.hasSyncLyrics ||
-                                    (ty && e$.syncLyrics.hasLyricsForTrack(eT.id))) &&
-                                eW.isOpened &&
+                                    ej.isSyncLyricsAvailableWithOfflineFeature ||
+                                    ej.hasSyncLyrics ||
+                                    (tC && e$.syncLyrics?.hasLyricsForTrack(ej.id))) &&
+                                e$.isOpened &&
                                 td,
                         ),
                         tz = (0, y.c)(() => (ej.isLyricsAvailable || pulseSyncLrclibEnabled) && !e$.isOpened),
@@ -734,9 +734,9 @@
                                 ej.hasSyncLyrics,
                                 ej.isLyricsAvailable,
                                 pulseSyncLrclibEnabled,
-                                eW.syncLyrics.currentTrackId,
-                                eW.syncLyrics.lines,
-                                eW.syncLyrics.isResolved,
+                                e$.syncLyrics?.currentTrackId,
+                                e$.syncLyrics?.lines,
+                                e$.syncLyrics?.isResolved,
                                 null == (ep = ej.trailer) ? void 0 : ep.isAvailable,
                             ],
                             // for PulseSync: END refresh track-menu lyrics availability when LRCLIB state changes
@@ -767,9 +767,9 @@
                             trackAlbumId: ej.albumId,
                         };
                     // for PulseSync WebHost: BEGIN track context and native addon menu item rendering
-                    let pulseSyncTrackIdParts = String(eT.id ?? '').split(':', 2),
+                    let pulseSyncTrackIdParts = String(ej.id ?? '').split(':', 2),
                         pulseSyncTrackId = pulseSyncTrackIdParts[0],
-                        pulseSyncTrackAlbumId = String(eT.albums?.[0]?.id ?? eT.albumId ?? eT.mainAlbum?.id ?? pulseSyncTrackIdParts[1] ?? '').trim(),
+                        pulseSyncTrackAlbumId = String(ej.albums?.[0]?.id ?? ej.albumId ?? ej.mainAlbum?.id ?? pulseSyncTrackIdParts[1] ?? '').trim(),
                         pulseSyncTrackContext = pulseSyncTrackId
                             ? {
                                   id: pulseSyncTrackId,
@@ -781,9 +781,9 @@
                                             albumId: pulseSyncTrackAlbumId,
                                         }
                                       : {}),
-                                  ...(eT.title
+                                  ...(ej.title
                                       ? {
-                                            title: String(eT.title),
+                                            title: String(ej.title),
                                         }
                                       : {}),
                               }
@@ -804,7 +804,7 @@
                                                       size: 'xxs',
                                                   }),
                                                   onClick: () => {
-                                                      (activate(), eD(!1));
+                                                      (activate(), eP?.(!1));
                                                   },
                                                   children: label,
                                                   'data-pulsesync-addon-menu-item': '',
@@ -881,7 +881,7 @@
                                         }),
                                     th && (0, a.jsx)(ek, { track: ej }),
                                   // for PulseSync: BEGIN insert the download-to-file track menu action
-                                  tk && (0, a.jsx)(downloadTrackToFile, { track: eT }),
+                                  th && (0, a.jsx)(downloadTrackToFile, { track: ej }),
                                   // for PulseSync: END insert the download-to-file track menu action
                                     tZ &&
                                         (0, a.jsx)(x.Dr, {

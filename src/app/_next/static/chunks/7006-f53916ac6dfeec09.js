@@ -822,7 +822,8 @@
                 k = i(26713),
                 // for PulseSync: BEGIN import the native toggle for quick audio settings
                 U = i.n(k),
-                PulseSyncToggle = i(3583);
+                PulseSyncToggle = i(3583),
+                PulseSyncAudioText = i(24767);
                 // for PulseSync: END import the native toggle for quick audio settings
             let B = (0, r.PA)(() => {
                 let {
@@ -978,7 +979,7 @@
                         title,
                         style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', opacity: disabled ? 0.45 : 1 },
                         children: [
-                            (0, a.jsx)(i(24767).t, { className: M().item_option, style: { width: 'unset' }, variant: 'span', size: 'l', weight: 'medium', children: label }),
+                            (0, a.jsx)(PulseSyncAudioText.t, { className: M().item_option, style: { width: 'unset' }, variant: 'span', size: 'l', weight: 'medium', children: label }),
                             (0, a.jsx)(PulseSyncToggle.l, { isChecked: checked, onChange, 'aria-label': label, disabled: disabled || pulseSyncAudioPending }),
                         ],
                     });

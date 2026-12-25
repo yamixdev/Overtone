@@ -898,13 +898,13 @@
                             },
                             get isLegalRejected() {
                                 // for PulseSync: BEGIN ignore metadata updates after the model is destroyed
-                                if (!(0, i._n)(e)) return !1;
+                                if (!(0, r._n)(e)) return !1;
                                 // for PulseSync: END ignore metadata updates after the model is destroyed
                                 return e.getIsLegalRejected(e.isAvailable);
                             },
                             get isUnsafeLegal() {
                                 // for PulseSync: BEGIN ignore metadata updates after the model is destroyed
-                                if (!(0, i._n)(e)) return !1;
+                                if (!(0, r._n)(e)) return !1;
                                 // for PulseSync: END ignore metadata updates after the model is destroyed
                                 return e.getIsUnsafeLegal(e.isAvailable);
                             },

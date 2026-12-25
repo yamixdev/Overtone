@@ -1312,6 +1312,41 @@
                         }),
                     });
                 }),
+                // for PulseSync WebHost: BEGIN render addon artist metadata with native styles
+                pulseSyncRenderHeaderArtistItem = ({ key, payload }) => {
+                    const text = String(payload?.text ?? '').trim(),
+                        icon = String(payload?.icon ?? '').trim(),
+                        label = String(payload?.label ?? text).trim();
+                    if (!text && !icon) return null;
+                    return (0, pulseSyncHeaderJsx.jsxs)(
+                        'div',
+                        {
+                            className: el().label,
+                            ...(label
+                                ? {
+                                      'aria-label': label,
+                                  }
+                                : {}),
+                            'data-pulsesync-addon-header-item': 'meta',
+                            children: [
+                                icon &&
+                                    (0, pulseSyncHeaderJsx.jsx)(pulseSyncHeaderIcon.I, {
+                                        variant: icon,
+                                        size: 'xxxs',
+                                    }),
+                                (0, pulseSyncHeaderJsx.jsx)(pulseSyncHeaderText.HL, {
+                                    type: 'text',
+                                    size: 'm',
+                                    weight: 'medium',
+                                    variant: 'span',
+                                    children: text,
+                                }),
+                            ],
+                        },
+                        key,
+                    );
+                },
+                // for PulseSync WebHost: END render addon artist metadata with native styles
                 em = (0, n.PA)((e) => {
                     // for PulseSync WebHost: BEGIN subscribe to addon slot changes and render artist header metadata items
                     let [pulseSyncHeaderSlotRevision, pulseSyncSetHeaderSlotRevision] = (0, pulseSyncHeaderReact.useState)(0);
@@ -1326,39 +1361,7 @@
                     const pulseSyncInjectHeaderArtistItems = (items) =>
                         window.pulsesyncApi?.injectNativeSlotItems?.('headerInfoItems', items, {
                             eventDetail: null,
-                            renderItem: ({ key, payload }) => {
-                                const text = String(payload?.text ?? '').trim(),
-                                    icon = String(payload?.icon ?? '').trim(),
-                                    label = String(payload?.label ?? text).trim();
-                                if (!text && !icon) return null;
-                                return (0, pulseSyncHeaderJsx.jsxs)(
-                                    'div',
-                                    {
-                                        className: ed().label,
-                                        ...(label
-                                            ? {
-                                                  'aria-label': label,
-                                              }
-                                            : {}),
-                                        'data-pulsesync-addon-header-item': 'meta',
-                                        children: [
-                                            icon &&
-                                                (0, pulseSyncHeaderJsx.jsx)(pulseSyncHeaderIcon.I, {
-                                                    variant: icon,
-                                                    size: 'xxxs',
-                                                }),
-                                            (0, pulseSyncHeaderJsx.jsx)(pulseSyncHeaderText.HL, {
-                                                type: 'text',
-                                                size: 'm',
-                                                weight: 'medium',
-                                                variant: 'span',
-                                                children: text,
-                                            }),
-                                        ],
-                                    },
-                                    key,
-                                );
-                            },
+                            renderItem: pulseSyncRenderHeaderArtistItem,
                         }) ?? items;
                     // for PulseSync WebHost: END subscribe to addon slot changes and render artist header metadata items
                     var t, a, i, n, d, u;

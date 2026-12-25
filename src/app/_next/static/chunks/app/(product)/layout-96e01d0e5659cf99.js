@@ -8949,7 +8949,7 @@
                     const volumeAt = (position) => (direction === 'in' ? this.getFadeInVolume(position) : this.getFadeOutVolume(position));
                     let waiting = false;
                     const update = (event) => {
-                        if (this.state !== o.ENABLED) return;
+                        if (this.state !== n.ENABLED) return;
                         try {
                             if (event?.type === 'waiting') waiting = true;
                             if (event?.type === 'playing') waiting = false;

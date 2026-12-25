@@ -1601,7 +1601,7 @@
                                                     {
                                                         className: Z().note,
                                                         children: [
-                                                            (0, l.jsx)(L(97674).t, {
+                                                            (0, l.jsx)(P.t, {
                                                                 variant: 'h4',
                                                                 className: (0, C.$)(Z().version, Z().important),
                                                                 'data-test-id': N.Kq.releaseNotes.RELEASE_NOTES_VERSION,

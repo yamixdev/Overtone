@@ -844,12 +844,12 @@
                     let pulseSyncInjectPlaylistMenuItems = (items) =>
                         window.pulsesyncApi?.injectNativeSlotItems?.('playlistContextMenu', items, {
                             eventDetail: {
-                                id: String(s.kind ?? s.id),
-                                uuid: String(s.uuid ?? ''),
-                                url: String(s.url ?? ''),
-                                ...(s.title
+                                id: String(r.kind ?? r.id),
+                                uuid: String(r.uuid ?? ''),
+                                url: String(r.url ?? ''),
+                                ...(r.title
                                     ? {
-                                          title: String(s.title),
+                                          title: String(r.title),
                                       }
                                     : {}),
                             },
@@ -892,9 +892,9 @@
                                 !u && (0, i.jsx)(G.L, { onClick: _, isPinned: r.isPinned }),
                                 !r.isFavouritePlaylist && (0, i.jsx)(X.T, { onClick: y, isLiked: r.isLiked, disabled: !d.isAuthorized }),
                                 // for PulseSync: BEGIN download-to-file action in the playlist context menu
-                                (s.tracksCount ?? 1) > 0 &&
+                                (r.tracksCount ?? 1) > 0 &&
                                     (0, i.jsx)(pulseSyncMenuItems.Dr, {
-                                        onClick: s.downloadToFile,
+                                        onClick: r.downloadToFile,
                                         icon: (0, i.jsx)(pulseSyncPlaylistDownloadIcons.t, { variant: 'download', size: 'xxs' }),
                                         children: 'Скачать в файл',
                                     }),

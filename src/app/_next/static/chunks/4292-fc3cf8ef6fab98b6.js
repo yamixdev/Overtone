@@ -1707,8 +1707,22 @@
                 pulseSyncWaveNativeIcon = i(19696).t, pulseSyncWaveObserver = i(84961), pulseSyncWaveNativeButton = i(31006).t,
                 pulseSyncWaveNativeMenu = i(42551), pulseSyncWaveIntl = i(50987), pulseSyncWaveStableCallback = i(18755).c,
                 pulseSyncWaveComputed = i(65840).L, pulseSyncWavePlayback = i(9630).e, pulseSyncWaveDebounce = i(11689).A,
-                pulseSyncWaveProgressHook = i(41994).useVisualPlaybackProgress, pulseSyncWaveShuffleHook = i(36361).e, pulseSyncWaveRepeatHook = i(27397).A;
+                pulseSyncWaveProgressHook = i(41994).useVisualPlaybackProgress, pulseSyncWaveShuffleHook = i(36361).e, pulseSyncWaveRepeatHook = i(27397).A,
+                pulseSyncWaveTheme = i(69704).W, pulseSyncWaveThemeType = i(8655).S,
+                pulseSyncWaveNotify = i(74965).l, pulseSyncWaveErrorToast = i(66943).h, pulseSyncWaveNotification = i(29595).u;
 
+
+            // for PulseSync WebHost: BEGIN route addon wave seed requests through native authorization
+            function createPulseSyncWaveSeedHandler({ isAuthorized, isRestricted, playSeeds, playDefault, showRestriction }) {
+                return (request = {}) => {
+                    const seeds = Array.isArray(request?.seeds) ? request.seeds : typeof request?.seed === 'string' ? [request.seed] : [];
+                    const valid = seeds.filter((seed) => typeof seed === 'string' && seed.length > 0);
+                    if (!valid.length) return playDefault();
+                    if (isRestricted || !isAuthorized) return showRestriction();
+                    return playSeeds(valid);
+                };
+            }
+            // for PulseSync WebHost: END route addon wave seed requests through native authorization
 
             i.d(t, { MainPage: () => rB });
             var a,
@@ -2121,24 +2135,20 @@
                         // for PulseSync WebHost: BEGIN expose native wave playback by seed to the addon API
                         (0, pulseSyncWaveReact.useEffect)(() => {
                             if (!window.pulsesyncApi) return;
-                            let e = function () {
-                                let e = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : {},
-                                    t = Array.isArray(null == e ? void 0 : e.seeds) ? e.seeds : 'string' == typeof (null == e ? void 0 : e.seed) ? [e.seed] : [],
-                                    i = t.filter((e) => 'string' == typeof e && e.length > 0);
-                                if (i.length > 0) {
-                                    if (d.isVibeStartRestricted || !c.isAuthorized) return void Q();
-                                    pulseSyncPlaySeeds(i);
-                                    return;
-                                }
-                                et();
-                            };
+                            const e = createPulseSyncWaveSeedHandler({
+                                isAuthorized: d.isAuthorized,
+                                isRestricted: c.isVibeStartRestricted,
+                                playSeeds: pulseSyncPlaySeeds,
+                                playDefault: et,
+                                showRestriction: Z,
+                            });
                             return (
                                 (window.pulsesyncApi.playVibeNative = e),
                                 () => {
                                     window.pulsesyncApi && window.pulsesyncApi.playVibeNative === e && delete window.pulsesyncApi.playVibeNative;
                                 }
                             );
-                        }, [d.isVibeStartRestricted, c.isAuthorized, et, Q, pulseSyncPlaySeeds]),
+                        }, [c.isVibeStartRestricted, d.isAuthorized, et, Z, pulseSyncPlaySeeds]),
                         // for PulseSync WebHost: END expose native wave playback by seed to the addon API
                         (0, v.useEffect)(
                             () => () => {
@@ -2711,7 +2721,7 @@
                         return [e, R?.title].filter(Boolean).join(' — ');
                     }),
                     pulseSyncDownloadTrackToFile = (0, pulseSyncWaveStableCallback)(() => {
-                        (R?.id && window.musicDesktop?.pulsesync.downloads.track?.(R.id, pulseSyncTrackDownloadName), S());
+                        (R?.id && window.musicDesktop?.pulsesync.downloads.track?.(R.id, pulseSyncTrackDownloadName), E());
                     }),
                     // for PulseSync: END track download filename and desktop download action
                     eb = ''.concat(C({ id: 'interface-actions.open-sync-lyrics' }), ' ').concat(C({ id: 'warning-messages.can-break-accessibility' })),
@@ -3879,13 +3889,13 @@
                         // for PulseSync: BEGIN wave shuffle and repeat actions with player telemetry
                         pulseSyncShuffleClick = (0, pulseSyncWaveStableCallback)((event) => {
                             event.stopPropagation();
-                            shuffleSetter(n);
-                            h({ actionType: x.ActionType.ChangeShuffle });
+                            shuffleSetter(a);
+                            p({ actionType: g.ActionType.ChangeShuffle });
                         }),
                         pulseSyncRepeatClick = (0, pulseSyncWaveStableCallback)((event) => {
                             event.stopPropagation();
-                            repeatSetter(n);
-                            h({ actionType: x.ActionType.ChangeRepeatSettings });
+                            repeatSetter(a);
+                            p({ actionType: g.ActionType.ChangeRepeatSettings });
                         }),
                         // for PulseSync: END wave shuffle and repeat actions with player telemetry
                         N = (0, j.c)((e) => {
@@ -3925,7 +3935,7 @@
                                     // for PulseSync: BEGIN apply the yellow wave play button class
                                     className: (0, m.$)(iN().playButton, {
                                         [iN().playButton_playing]: a.isPlaying,
-                                        [iS().playButton_withYellowPlayButton]: pulseSyncYellowButtonEnabled,
+                                        [iN().playButton_withYellowPlayButton]: pulseSyncYellowButtonEnabled,
                                     }),
                                     // for PulseSync: END apply the yellow wave play button class
                                     isPlaying: a.isPlaying,
@@ -3950,19 +3960,19 @@
                         children: [
                             // for PulseSync: BEGIN shuffle button in the improved wave layout
                             pulseSyncImprovedWaveLayoutEnabled &&
-                                !n.isGenerativeContext &&
-                                (n.canShuffle || n.canChangeRepeatMode) &&
+                                !a.isGenerativeContext &&
+                                (a.canShuffle || a.canChangeRepeatMode) &&
                                 (0, pulseSyncWaveJsx.jsx)(pulseSyncWaveNativeButton, {
-                                    className: iS().skipButton,
+                                    className: iN().skipButton,
                                     variant: 'text',
                                     radius: 'round',
-                                    disabled: !n.canShuffle,
-                                    'aria-hidden': !n.canShuffle,
+                                    disabled: !a.canShuffle,
+                                    'aria-hidden': !a.canShuffle,
                                     withRipple: false,
-                                    'aria-label': l({ id: 'player-actions.shuffle' }),
+                                    'aria-label': o({ id: 'player-actions.shuffle' }),
                                     icon: (0, pulseSyncWaveJsx.jsx)(pulseSyncWaveNativeIcon, { variant: 'shuffle', size: 'xs' }),
                                     onClick: pulseSyncShuffleClick,
-                                    style: n.shuffle ? { color: 'var(--ym-controls-color-primary-text-hovered)' } : undefined,
+                                    style: a.shuffle ? { color: 'var(--ym-controls-color-primary-text-hovered)' } : undefined,
                                 }),
                             // for PulseSync: END shuffle button in the improved wave layout
                             !a.isGenerativeContext &&
@@ -3994,19 +4004,19 @@
                                 }),
                             // for PulseSync: BEGIN repeat button in the improved wave layout
                             pulseSyncImprovedWaveLayoutEnabled &&
-                                !n.isGenerativeContext &&
-                                (n.canShuffle || n.canChangeRepeatMode) &&
+                                !a.isGenerativeContext &&
+                                (a.canShuffle || a.canChangeRepeatMode) &&
                                 (0, pulseSyncWaveJsx.jsx)(pulseSyncWaveNativeButton, {
-                                    className: iS().skipButton,
+                                    className: iN().skipButton,
                                     variant: 'text',
                                     radius: 'round',
-                                    disabled: !n.canChangeRepeatMode,
-                                    'aria-hidden': !n.canChangeRepeatMode,
+                                    disabled: !a.canChangeRepeatMode,
+                                    'aria-hidden': !a.canChangeRepeatMode,
                                     withRipple: false,
-                                    'aria-label': (0, tP.z)(n.repeatMode, l),
-                                    icon: (0, pulseSyncWaveJsx.jsx)(pulseSyncWaveNativeIcon, { variant: n.repeatMode === tT.pM.ONE ? 'repeat_one' : 'repeat', size: 'xs' }),
+                                    'aria-label': (0, tP.z)(a.repeatMode, o),
+                                    icon: (0, pulseSyncWaveJsx.jsx)(pulseSyncWaveNativeIcon, { variant: a.repeatMode === tT.pM.ONE ? 'repeat_one' : 'repeat', size: 'xs' }),
                                     onClick: pulseSyncRepeatClick,
-                                    style: n.repeatMode !== tT.pM.NONE ? { color: 'var(--ym-controls-color-primary-text-hovered)' } : undefined,
+                                    style: a.repeatMode !== tT.pM.NONE ? { color: 'var(--ym-controls-color-primary-text-hovered)' } : undefined,
                                 }),
                             // for PulseSync: END repeat button in the improved wave layout
                         ],
@@ -4014,8 +4024,8 @@
                 }),
                 ik = (0, p.PA)((e) => {
                     var t, i;
-                    const [, refreshCastControl] = (0, p.useReducer)((revision) => revision + 1, 0);
-                    (0, p.useEffect)(() => {
+                    const [, refreshCastControl] = (0, pulseSyncWaveReact.useReducer)((revision) => revision + 1, 0);
+                    (0, pulseSyncWaveReact.useEffect)(() => {
                         window.addEventListener('pulse-sync-yandex-station-cast-setting-change', refreshCastControl);
                         return () => window.removeEventListener('pulse-sync-yandex-station-cast-setting-change', refreshCastControl);
                     }, [refreshCastControl]);
@@ -4250,16 +4260,16 @@
                                                     radius: 'round',
                                                     size: 'xxxs',
                                                     variant: 'text',
-                                                    disabled: !V || o.isGenerativeContext || d.isAdvertShown,
+                                                    disabled: !V || l.isGenerativeContext || d.isAdvertShown,
                                                     withRipple: false,
-                                                    'aria-label': f({
+                                                    'aria-label': A({
                                                         id: 'player-actions.fullscreen-button',
                                                     }),
                                                     icon: (0, _.jsx)(pulseSyncWaveNativeIcon, {
                                                         variant: 'fullscreen',
                                                         size: 'xs',
                                                     }),
-                                                    onClick: X,
+                                                    onClick: $,
                                                 }),
                                             et,
                                             u && !U && ee,
@@ -7973,7 +7983,7 @@
                         // for PulseSync: BEGIN choose the current track cover as the wave palette source
                         useTrackCoverColors = waveCover.useWaveCoverColorEnabled(),
                         waveCoverPalette = waveCover.useWaveCoverPalette(z.entityMeta, z.isGenerativeContext, useTrackCoverColors),
-                        isLightWave = (0, eY.W)().theme === eK.S.Light,
+                        isLightWave = pulseSyncWaveTheme().theme === pulseSyncWaveThemeType.Light,
                         // for PulseSync: END choose the current track cover as the wave palette source
                         { screen: ea } = (0, R.j)(),
                         en = null == ea ? void 0 : ea.pageIdForFrom;
@@ -8496,7 +8506,7 @@
                 // for PulseSync: END slide wave badges in and out
                 // for PulseSync: BEGIN select the WASAPI output device from the wave badge
                 PulseSyncWaveWasapiDeviceBadge = ({ deviceName }) => {
-                    const { notify } = (0, nX.l)();
+                    const { notify } = pulseSyncWaveNotify();
                     const [lastDeviceName, setLastDeviceName] = (0, pulseSyncWaveReact.useState)(deviceName);
                     const [menuOpen, setMenuOpen] = (0, pulseSyncWaveReact.useState)(false);
                     const [menuData, setMenuData] = (0, pulseSyncWaveReact.useState)(null);
@@ -8538,7 +8548,7 @@
                         try {
                             await window.nativeAudioOutput.selectWasapiExclusiveDevice(id);
                         } catch {
-                            notify((0, pulseSyncWaveJsx.jsx)(nG.h, { error: 'Не удалось выбрать устройство вывода WASAPI Exclusive' }), { containerId: nY.u.ERROR });
+                            notify((0, pulseSyncWaveJsx.jsx)(pulseSyncWaveErrorToast, { error: 'Не удалось выбрать устройство вывода WASAPI Exclusive' }), { containerId: pulseSyncWaveNotification.ERROR });
                         } finally {
                             setSelecting(false);
                         }
@@ -8548,7 +8558,7 @@
                         children:
                             label &&
                             (0, pulseSyncWaveJsx.jsx)(pulseSyncWaveNativeMenu.W1, {
-                                className: `${eJ().beta} PulseSync_waveWasapiButton PulseSync_waveWasapiDeviceButton`,
+                                className: `${eG().beta} PulseSync_waveWasapiButton PulseSync_waveWasapiDeviceButton`,
                                 placement: 'top-end',
                                 shiftPadding: 8,
                                 radius: 'xl',

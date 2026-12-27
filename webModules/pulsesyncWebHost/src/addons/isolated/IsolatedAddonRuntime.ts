@@ -348,27 +348,43 @@ export class IsolatedAddonRuntime {
         const api = getPulseSyncApi()
 
         const existing = this.subscriptionCleanups.get(eventName)
+
         if (message.active !== true) {
             this.subscriptionCleanups.delete(eventName)
-            if (existing) this.runCleanup(`${eventName} subscription`, existing)
+
+            if (existing) {
+                this.runCleanup(`${eventName} subscription`, existing)
+            }
+
             return
         }
+
         // Repeated active messages cannot replace an already live native listener.
-        if (existing) return
+        if (existing) {
+            return
+        }
 
         const subscribe = api?.[subscription.methodName]
-        if (typeof subscribe !== 'function') return
+
+        if (typeof subscribe !== 'function') {
+            return
+        }
 
         let active = true
+
         try {
             const cleanup = Reflect.apply(subscribe, api, [
                 (value: unknown) => {
-                    if (!active || this.destroyed) return
+                    if (!active || this.destroyed) {
+                        return
+                    }
+
                     this.dispatch('event', {
                         type: subscription.eventType,
-                        value: eventName === 'native-lyrics'
-                            ? copyResourceData(value, 4 * 1024 * 1024)
-                            : toTransportValue(value),
+                        value:
+                            eventName === 'native-lyrics'
+                                ? copyResourceData(value, 4 * 1024 * 1024)
+                                : toTransportValue(value),
                     })
                 },
                 ...(eventName === 'downloads' ? [this.addon.id] : []),
@@ -376,12 +392,19 @@ export class IsolatedAddonRuntime {
 
             if (typeof cleanup === 'function') {
                 const dispose = () => {
-                    if (!active) return
+                    if (!active) {
+                        return
+                    }
+
                     active = false
                     cleanup()
                 }
-                if (this.destroyed) this.runCleanup(`${eventName} subscription`, dispose)
-                else this.subscriptionCleanups.set(eventName, dispose)
+
+                if (this.destroyed) {
+                    this.runCleanup(`${eventName} subscription`, dispose)
+                } else {
+                    this.subscriptionCleanups.set(eventName, dispose)
+                }
             } else {
                 active = false
             }

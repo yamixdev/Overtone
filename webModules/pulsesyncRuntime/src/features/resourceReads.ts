@@ -86,17 +86,20 @@ export function readResource(
     }
 
     const key = JSON.stringify([target.resource, target.method, request]);
-    return pendingReads.run(signal, key, () =>
-        withResources(signal, async (resolve, signal) => {
-            const resource = resolve(names[target.resource as keyof typeof names]);
 
-            if (typeof resource?.[target.method] !== 'function') {
-                throw new Error('Native resource method is unavailable');
-            }
+    return pendingReads
+        .run(signal, key, () =>
+            withResources(signal, async (resolve, signal) => {
+                const resource = resolve(names[target.resource as keyof typeof names]);
 
-            return copyNativeResourceData(await callNativeResource(resource, target.method, request, signal));
-        }),
-    ).then((value) => copyResourceData(value));
+                if (typeof resource?.[target.method] !== 'function') {
+                    throw new Error('Native resource method is unavailable');
+                }
+
+                return copyNativeResourceData(await callNativeResource(resource, target.method, request, signal));
+            }),
+        )
+        .then((value) => copyResourceData(value));
 }
 
 export function getNativeLyrics(

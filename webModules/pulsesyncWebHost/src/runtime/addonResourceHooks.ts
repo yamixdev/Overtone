@@ -51,7 +51,10 @@ export function createAddonResourceHooks(
             }
 
             lifetime.addEventListener('abort', cleanup, { once: true })
-            if (lifetime.aborted) cleanup()
+
+            if (lifetime.aborted) {
+                cleanup()
+            }
 
             return cleanup
         },

@@ -497,7 +497,11 @@ export class IsolatedBridge {
 
         if (request && Number.isSafeInteger(request.callId)) {
             const pending = this.activeResourceCalls.get(request.callId)
-            if (pending) pending.cancelled = true
+
+            if (pending) {
+                pending.cancelled = true
+            }
+
             this.diagnostics.record({
                 operation: 'resources.hook.cancel',
                 stage: 'callback',
@@ -545,7 +549,8 @@ export class IsolatedBridge {
             )
 
             if (
-                !this.disposed && !token.cancelled &&
+                !this.disposed &&
+                !token.cancelled &&
                 this.resourceHooks.get(request.hookId) === hooks &&
                 this.activeResourceCalls.get(request.callId) === token
             ) {
@@ -628,7 +633,9 @@ export class IsolatedBridge {
             )
         }
 
-        if (this.pendingCalls.size >= 128) return Promise.reject(new RangeError('Too many pending addon API calls'))
+        if (this.pendingCalls.size >= 128) {
+            return Promise.reject(new RangeError('Too many pending addon API calls'))
+        }
 
         const requestId = (this.nextRequestId += 1)
         const span = this.diagnostics.begin(`${target ?? 'client'}.${method}`, 'transport', args, undefined, requestId)
@@ -693,7 +700,9 @@ export class IsolatedBridge {
                 ))) as (value: T) => void
 
         wrappers.set(listener, observed)
+
         let unsubscribe: () => boolean
+
         try {
             unsubscribe = this.subscriptionTracker.subscribe(
                 listeners,
@@ -837,8 +846,14 @@ export class IsolatedBridge {
 
     private readonly handleWindowError = (event: ErrorEvent) => {
         // Chromium reports page-wide ResizeObserver notifications in isolated worlds too.
-        if (event.error == null && (event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
-            event.message === 'ResizeObserver loop limit exceeded')) return
+        if (
+            event.error == null &&
+            (event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+                event.message === 'ResizeObserver loop limit exceeded')
+        ) {
+            return
+        }
+
         this.reportError('addon-execution-failed', event.error ?? new Error(event.message))
     }
 

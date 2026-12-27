@@ -5,6 +5,7 @@
  */
 export function createPendingResourceReads(limit = 64) {
     type ReadGroup = { entries: Map<string, Promise<unknown>>; callers: number };
+
     let byLifetime = new WeakMap<AbortSignal, ReadGroup>();
 
     return {
@@ -15,30 +16,48 @@ export function createPendingResourceReads(limit = 64) {
             signal.throwIfAborted();
 
             let group = byLifetime.get(signal);
+
             if (!group) {
                 group = { entries: new Map(), callers: 0 };
                 byLifetime.set(signal, group);
             }
-            if (group.callers >= limit) throw new RangeError('Too many pending resource reads');
+
+            if (group.callers >= limit) {
+                throw new RangeError('Too many pending resource reads');
+            }
+
             const scope = group;
+
             scope.callers++;
+
             const clearScope = () => {
-                if (!scope.entries.size && !scope.callers && byLifetime.get(signal) === scope) byLifetime.delete(signal);
+                if (!scope.entries.size && !scope.callers && byLifetime.get(signal) === scope) {
+                    byLifetime.delete(signal);
+                }
             };
             let request = scope.entries.get(key) as Promise<T> | undefined;
+
             if (!request) {
                 const remove = () => {
-                    if (scope.entries.get(key) === request) scope.entries.delete(key);
+                    if (scope.entries.get(key) === request) {
+                        scope.entries.delete(key);
+                    }
+
                     signal.removeEventListener('abort', remove);
                     clearScope();
                 };
-                request = Promise.resolve().then(() => {
-                    signal.throwIfAborted();
-                    return load();
-                }).finally(remove);
+
+                request = Promise.resolve()
+                    .then(() => {
+                        signal.throwIfAborted();
+
+                        return load();
+                    })
+                    .finally(remove);
                 scope.entries.set(key, request);
                 signal.addEventListener('abort', remove, { once: true });
             }
+
             return request.finally(() => {
                 scope.callers--;
                 clearScope();

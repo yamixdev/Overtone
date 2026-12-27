@@ -51,15 +51,22 @@ function shouldPersistQuarantine(failure: IsolatedAddonFailure) {
 function removeAddon(addonId: string) {
     const applied = appliedAddons.get(addonId)
 
-    if (!applied) return
+    if (!applied) {
+        return
+    }
+
     // Remove the generation first: synchronous teardown callbacks must not quarantine
     // an addon that has already been disabled or replaced.
     appliedAddons.delete(addonId)
+
     try {
-        if (applied.asset.type === 'web-addon') window.__PULSESYNC_WEB_HOST__?.unregisterAddon(addonId)
+        if (applied.asset.type === 'web-addon') {
+            window.__PULSESYNC_WEB_HOST__?.unregisterAddon(addonId)
+        }
     } catch (error) {
         console.warn('[PulseSync WebHost] Failed to unregister addon', addonId, error)
     }
+
     try {
         applied.runtime.destroy()
     } catch (error) {

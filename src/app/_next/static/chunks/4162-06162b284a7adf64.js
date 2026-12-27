@@ -598,7 +598,9 @@
                                     (void 0 === s && (s = 1e4), clearTimeout(e.sweepTimeout), (e.sweepTimeout = void 0));
                                     var i = Date.now();
                                     (e.registrations.forEach(function (t, n) {
-                                        i - t.registeredAt >= s && (e.finalize(t.value), e.registrations.delete(n));
+                                        // for PulseSync: BEGIN unregister expired observer before disposal
+                                        i - t.registeredAt >= s && (e.registrations.delete(n), e.finalize(t.value));
+                                        // for PulseSync: END unregister expired observer before disposal
                                     }),
                                         e.registrations.size > 0 && e.scheduleSweep());
                                 },
@@ -627,6 +629,12 @@
                             writable: !0,
                             value: function (s) {
                                 this.registrations.delete(s);
+                                // for PulseSync: BEGIN stop timer when no pending observers remain
+                                if (this.registrations.size === 0) {
+                                    clearTimeout(this.sweepTimeout);
+                                    this.sweepTimeout = undefined;
+                                }
+                                // for PulseSync: END stop timer when no pending observers remain
                             },
                         }),
                         Object.defineProperty(s.prototype, 'scheduleSweep', {
@@ -640,11 +648,69 @@
                         s
                     );
                 })(),
-                g = new ('undefined' != typeof FinalizationRegistry ? FinalizationRegistry : p)(function (s) {
-                    var e;
-                    (null == (e = s.reaction) || e.dispose(), (s.reaction = null));
+                // for PulseSync: BEGIN finalize uncommitted MobX observers even if native GC cannot reach the target
+                g = createObserverFinalizationRegistry(p, function (s) {
+                    const reaction = s.reaction;
+                    s.reaction = null;
+                    reaction?.dispose();
                 }),
+                // for PulseSync: END finalize uncommitted MobX observers even if native GC cannot reach the target
                 v = i(45621);
+            // for PulseSync: BEGIN MobX observer finalization registry timer backstop
+            // Adapted from mobxjs/mobx #4709; native finalization remains preferred, with bounded delayed disposal for suspended renders.
+            function createObserverFinalizationRegistry(TimerRegistry, finalize) {
+                if (typeof FinalizationRegistry === 'undefined') return new TimerRegistry(finalize);
+
+                const tokens = new WeakMap();
+                const staged = new Map();
+                let flushScheduled = false;
+                const finish = (registration) => {
+                    if (registration.finished) return;
+                    registration.finished = true;
+                    native.unregister(registration.token);
+                    timer.unregister(registration.token);
+                    finalize(registration.value);
+                };
+                const native = new FinalizationRegistry(finish);
+                const timer = new TimerRegistry(finish);
+                const unregister = (token) => {
+                    if (staged.delete(token)) return;
+                    const registration = tokens.get(token);
+                    if (registration) {
+                        tokens.delete(token);
+                        registration.finished = true;
+                        native.unregister(registration.token);
+                        timer.unregister(registration.token);
+                    }
+                };
+                const flush = () => {
+                    flushScheduled = false;
+                    for (const [token, { target, value }] of staged) {
+                        const internalToken = {};
+                        const registration = { value, token: internalToken, finished: false };
+                        tokens.set(token, registration);
+                        native.register(target, registration, internalToken);
+                        timer.register(target, registration, internalToken);
+                    }
+                    staged.clear();
+                };
+                return {
+                    register(target, value, token = target) {
+                        unregister(token);
+                        staged.set(token, { target, value });
+                        if (!flushScheduled) {
+                            flushScheduled = true;
+                            Promise.resolve().then(flush);
+                        }
+                    },
+                    unregister,
+                    finalizeAllImmediately() {
+                        flush();
+                        timer.finalizeAllImmediately();
+                    },
+                };
+            }
+            // for PulseSync: END MobX observer finalization registry timer backstop
             // for PulseSync: BEGIN isolate MobX observer administration from render context
             // Adapted from mobxjs/mobx #4689 and #4786 (module-level factory, protected from minifier inlining).
             function createObserverAdministration(baseComponentName) {

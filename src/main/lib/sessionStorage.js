@@ -8,7 +8,6 @@ const { StoreKeys } = require('../types/store.js');
 const { Logger } = require('../packages/logger/Logger.js');
 
 const logger = new Logger('SessionStorage');
-const PROFILE_FILES = new Set(['config.json', '.updaterId', 'logs', 'metrics-state.json']);
 const RUNTIME_FILES = new Set(['SingletonCookie', 'SingletonSocket', 'SingletonLock', 'DevToolsActivePort', 'lockfile']);
 const MIGRATION_PREFIX = '.pulsesync-session-migration-';
 const CACHE_DIRECTORIES = new Set([
@@ -27,8 +26,42 @@ const CACHE_DIRECTORIES = new Set([
     'blob_storage',
 ]);
 
+// sessionData defaults to userData. Only move Chromium state in either direction,
+// including when an older external profile still contains copies of app settings.
+const SESSION_ENTRIES = new Set([
+    ...CACHE_DIRECTORIES,
+    'Local State',
+    'Preferences',
+    'Secure Preferences',
+    'Network',
+    'Cookies',
+    'Cookies-journal',
+    'Network Persistent State',
+    'TransportSecurity',
+    'Local Storage',
+    'Session Storage',
+    'SharedStorage',
+    'SharedStorage-wal',
+    'SharedStorage-shm',
+    'Storage',
+    'WebStorage',
+    'databases',
+    'Partitions',
+    'QuotaManager',
+    'QuotaManager-journal',
+    'DIPS',
+    'DIPS-wal',
+    'DIPS-shm',
+    'Trust Tokens',
+    'Trust Tokens-journal',
+    'PersistentOriginTrials',
+    'VideoDecodeStats',
+    'MediaDeviceSalts',
+    'MediaDeviceSalts-journal',
+]);
+
 function getSessionEntries(directory) {
-    return fs.readdirSync(directory).filter((name) => !PROFILE_FILES.has(name) && !RUNTIME_FILES.has(name) && !name.startsWith(MIGRATION_PREFIX));
+    return fs.readdirSync(directory).filter((name) => SESSION_ENTRIES.has(name));
 }
 
 function getStoragePath(directory) {

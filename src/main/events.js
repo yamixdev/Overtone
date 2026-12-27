@@ -246,7 +246,7 @@ const handleApplicationEvents = (window) => {
     addonModuleHost.register(ipcRegistry);
     authDiagnostics.startAppAttempt();
     ipcRegistry.on(IpcChannel.BOOTSTRAP, (event) => {
-        event.returnValue = deviceInfo_js_1.getDesktopRuntimeInfo();
+        event.returnValue = { ...deviceInfo_js_1.getDesktopRuntimeInfo(), windowVisible: window.isVisible() && !window.isMinimized() };
     });
     ipcRegistry.handle(IpcChannel.MEMORY_DIAGNOSTICS, async () => {
         const { readMetric, getProcessMemorySnapshot } = require('./lib/memoryDiagnostics.js');

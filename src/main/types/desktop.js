@@ -5,6 +5,7 @@ var IpcChannel = ((IpcChannel2) => {
     IpcChannel2['WINDOW_MINIMIZE'] = 'desktop:window:minimize';
     IpcChannel2['WINDOW_MAXIMIZE'] = 'desktop:window:maximize';
     IpcChannel2['WINDOW_CLOSE'] = 'desktop:window:close';
+    IpcChannel2['WINDOW_VISIBILITY_CHANGED'] = 'desktop:window:visibility-changed';
     IpcChannel2['COMMON_WINDOW_CLOSE'] = 'desktop:common:window:close';
     IpcChannel2['INSTALL_UPDATE'] = 'desktop:application:install-update';
     IpcChannel2['APPLICATION_READY'] = 'desktop:application:ready';

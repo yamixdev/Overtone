@@ -13,6 +13,8 @@ const config_js_1 = require('../../config.js');
 const store_js_1 = require('../store.js');
 const tray_js_1 = require('../tray.js');
 const { applyWindowZoom } = require('../window/windowZoom.js');
+const { IpcChannel } = require('../../types/desktop.js');
+const { sendToApplicationRenderer } = require('../desktopIpc.js');
 const lifecycleLogger = new Logger_js_1.Logger('WindowLifecycle');
 const USER_ID_IFRAME_URL_REGEXP = /^https:\/\/yandex.\w{2,3}\/user-id/;
 const NAVIGATION_ABORTED_ERROR_CODE = -3;
@@ -104,6 +106,11 @@ const handleWindowLifecycleEvents = (window) => {
     electron_1.app.on('browser-window-focus', () => {
         checkAndUpdateApplicationData(window);
     });
+    const publishWindowVisibility = () => {
+        if (window.isDestroyed()) return;
+        sendToApplicationRenderer(window, IpcChannel.WINDOW_VISIBILITY_CHANGED, window.isVisible() && !window.isMinimized());
+    };
+    for (const event of ['show', 'hide', 'minimize', 'restore', 'maximize', 'unmaximize']) window.on(event, publishWindowVisibility);
     window.on('show', () => {
         state_js_1.state.isMinimized = false;
         (0, tray_js_1.updateTrayMenu)(window);
@@ -197,6 +204,7 @@ const handleWindowLifecycleEvents = (window) => {
         }
     });
     webContents.on('did-finish-load', () => {
+        publishWindowVisibility();
         updateWindowZoom();
         webContents.insertCSS(`
                 body {

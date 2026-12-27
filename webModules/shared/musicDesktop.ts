@@ -153,6 +153,7 @@ export type PulseSyncDesktopBridge = {
 export type MusicDesktopBridge = {
     runtime: { platform: string };
     app?: { getMemoryDiagnostics: () => Promise<unknown> };
+    window?: { getVisibility: () => boolean | undefined; onVisibilityChanged: Subscription<[visible: boolean]> };
     authorization?: { getPassportLogin: () => Promise<string | undefined> };
     pulsesync: PulseSyncDesktopBridge;
 };

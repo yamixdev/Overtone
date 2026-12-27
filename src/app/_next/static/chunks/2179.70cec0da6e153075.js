@@ -330,30 +330,34 @@
                         { settings: p } = (0, c.g)();
                     (0, f.f)();
                     // for PulseSync: BEGIN release the decorative wave while the window is hidden
-                    const [waveLifecycle, setWaveLifecycle] = (0, l.useState)(() => (document.hidden ? 'released' : 'initial'));
-                    let x = (0, s.c)(() => {
-                        A('visible' === document.visibilityState);
-                    });
+                    const isWaveWindowVisible = () => !document.hidden && window.musicDesktop?.window?.getVisibility?.() !== false;
+                    const [waveLifecycle, setWaveLifecycle] = (0, l.useState)(() => (isWaveWindowVisible() ? 'initial' : 'waiting'));
                     (0, l.useEffect)(() => {
                         let releaseTimer;
+                        let lastVisibility;
                         const syncVisibility = () => {
+                            const visible = isWaveWindowVisible();
+                            if (lastVisibility === visible) return;
+                            lastVisibility = visible;
                             clearTimeout(releaseTimer);
-                            x();
-                            if (!document.hidden) {
-                                setWaveLifecycle((state) => (state === 'released' ? 'restored' : state));
+                            A(visible);
+                            if (visible) {
+                                setWaveLifecycle((state) => (state === 'waiting' ? 'initial' : state === 'released' ? 'restored' : state));
                                 return;
                             }
                             releaseTimer = setTimeout(() => {
-                                if (document.hidden) setWaveLifecycle('released');
+                                if (!isWaveWindowVisible()) setWaveLifecycle((state) => (state === 'waiting' ? state : 'released'));
                             }, 3000);
                         };
-                        syncVisibility();
+                        const unsubscribeWindowVisibility = window.musicDesktop?.window?.onVisibilityChanged?.(syncVisibility);
                         document.addEventListener('visibilitychange', syncVisibility);
+                        syncVisibility();
                         return () => {
                             clearTimeout(releaseTimer);
+                            unsubscribeWindowVisibility?.();
                             document.removeEventListener('visibilitychange', syncVisibility);
                         };
-                    }, [x]);
+                    }, []);
                     // for PulseSync: END release the decorative wave while the window is hidden
                     let h = p.isLiteVersionModeEnabled,
                         { isFallback: V, vibeAnimationState: k } = (0, _.I)({ isEnabled: v }),
@@ -379,7 +383,7 @@
                                   }),
                         );
                     // for PulseSync: BEGIN remount with a fresh canvas and skip the opening transition on restore
-                    if (waveLifecycle === 'released') return null;
+                    if (waveLifecycle === 'released' || waveLifecycle === 'waiting') return null;
                     return (0, a.jsx)(o.A, {
                         mode: 'out-in',
                         children: (0, a.jsx)(

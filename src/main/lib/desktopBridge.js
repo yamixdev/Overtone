@@ -35,10 +35,33 @@ const subscribe = (channel, listener) => {
         electron.ipcRenderer.removeListener(channel, wrappedListener);
     };
 };
+const createWindowVisibilityBridge = (runtime) => {
+    let visible = typeof runtime.windowVisible === 'boolean' ? runtime.windowVisible : undefined;
+    const listeners = new Set();
+    subscribe(IpcChannel.WINDOW_VISIBILITY_CHANGED, (value) => {
+        if (typeof value !== 'boolean' || visible === value) return;
+        visible = value;
+        for (const listener of [...listeners]) {
+            try {
+                listener(value);
+            } catch (error) {
+                console.error('[Overtone] Window visibility listener failed', error);
+            }
+        }
+    });
+    return {
+        getVisibility: () => visible,
+        onVisibilityChanged: (listener) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    };
+};
 const createMusicDesktopBridge = (runtime) => ({
     runtime,
     pulsesync: createPulseSyncDesktopBridge(subscribe),
     window: {
+        ...createWindowVisibilityBridge(runtime),
         minimize: () => electron.ipcRenderer.send(IpcChannel.WINDOW_MINIMIZE),
         maximize: () => electron.ipcRenderer.send(IpcChannel.WINDOW_MAXIMIZE),
         close: () => electron.ipcRenderer.send(IpcChannel.WINDOW_CLOSE),

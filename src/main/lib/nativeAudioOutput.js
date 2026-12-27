@@ -26,8 +26,10 @@ const { EventEmitter } = require('events');
 const { getFfmpegUpdater } = require('./ffmpegInstaller.js');
 
 const logger = new Logger('NativeAudioOutput');
-const sources = new Map();
+let sourceConfigurationCount = 0;
 const chunkStats = new Map();
+let yaspChunkStatsExpiryTimer;
+let yaspChunkStatsExpiryAt;
 const yaspPreloadedStreams = new Map();
 let yaspPreloadExpiryTimer;
 const nativeAudioOutputEvents = new EventEmitter();
@@ -553,12 +555,16 @@ const scheduleYaspPreloadExpiry = (now) => {
     for (const entry of yaspPreloadedStreams.values()) {
         earliestExpiry = Math.min(earliestExpiry, entry.updatedAt + YASP_WASAPI_PRELOAD_TTL_MS);
     }
-    yaspPreloadExpiryTimer = setTimeout(() => {
-        yaspPreloadExpiryTimer = undefined;
-        const now = Date.now();
-        pruneYaspPreloadedStreams(now);
-        scheduleYaspPreloadExpiry(now);
-    }, Math.max(1, earliestExpiry - now));
+    yaspPreloadExpiryTimer = setTimeout(
+        () => {
+            yaspPreloadExpiryTimer = undefined;
+            const now = Date.now();
+            pruneYaspPreloadedStreams(now);
+            scheduleYaspPreloadExpiry(now);
+            scheduleYaspChunkStatsExpiry(now);
+        },
+        Math.max(1, earliestExpiry - now),
+    );
     yaspPreloadExpiryTimer.unref();
 };
 
@@ -590,6 +596,7 @@ const cacheYaspPreloadedChunk = (format, chunkBuffer, options = {}) => {
             truncated: false,
         };
         yaspPreloadedStreams.set(identity, entry);
+        pruneYaspPreloadedStreams(now);
     } else {
         entry.format = { ...entry.format, ...format };
         entry.targetPlayerTrackId ??= preloadTarget?.trackId ?? null;
@@ -768,7 +775,7 @@ exports.getMemoryDiagnostics = () => {
     const session = wasapiExclusiveOutputSession;
     const store = session?.trackStore?.getState?.();
     return {
-        configuredSourceCount: sources.size,
+        sourceConfigurationCount,
         chunkStatsCount: chunkStats.size,
         initViewBytes,
         initBackingBytes: Array.from(initBuffers).reduce((sum, buffer) => sum + buffer.byteLength, 0),
@@ -907,20 +914,56 @@ const getChunkStatKey = (payload) => {
     return `${workerId}:${feederId}:${streamGeneration}`;
 };
 
+const isProtectedYaspChunkStat = (key) =>
+    (lastYaspAudioFormat && getYaspStreamIdentity(lastYaspAudioFormat) === key) ||
+    (wasapiExclusiveOutputSession?.format && getYaspStreamIdentity(wasapiExclusiveOutputSession.format) === key) ||
+    yaspPreloadedStreams.has(key);
+
+const chunkStatTime = (stat) => Number(stat.lastChunkAt ?? stat.firstChunkAt ?? 0);
+
 const pruneYaspChunkStats = (now = Date.now()) => {
     for (const [key, stat] of chunkStats) {
-        if (now - Number(stat.lastChunkAt ?? stat.firstChunkAt ?? 0) > YASP_CHUNK_STATS_TTL_MS) {
+        if (!isProtectedYaspChunkStat(key) && now - chunkStatTime(stat) >= YASP_CHUNK_STATS_TTL_MS) {
             chunkStats.delete(key);
         }
     }
 
     while (chunkStats.size > YASP_CHUNK_STATS_LIMIT) {
-        const oldest = Array.from(chunkStats.entries()).sort(
-            (left, right) => Number(left[1].lastChunkAt ?? left[1].firstChunkAt ?? 0) - Number(right[1].lastChunkAt ?? right[1].firstChunkAt ?? 0),
-        )[0];
+        let oldest;
+        for (const [key, stat] of chunkStats) {
+            if (isProtectedYaspChunkStat(key)) continue;
+            if (!oldest || chunkStatTime(stat) < chunkStatTime(oldest[1])) oldest = [key, stat];
+        }
+        // The current session plus the small preload cache cannot fill 32 entries.
+        // Keep the hard cap even if the protection policy changes.
+        oldest ??= chunkStats.entries().next().value;
         if (!oldest) break;
         chunkStats.delete(oldest[0]);
     }
+};
+
+const scheduleYaspChunkStatsExpiry = (now = Date.now()) => {
+    let nextExpiry = Infinity;
+    for (const [key, stat] of chunkStats) {
+        if (!isProtectedYaspChunkStat(key)) nextExpiry = Math.min(nextExpiry, chunkStatTime(stat) + YASP_CHUNK_STATS_TTL_MS);
+    }
+    if (yaspChunkStatsExpiryTimer && yaspChunkStatsExpiryAt <= nextExpiry && Number.isFinite(nextExpiry)) return;
+    clearTimeout(yaspChunkStatsExpiryTimer);
+    yaspChunkStatsExpiryTimer = undefined;
+    yaspChunkStatsExpiryAt = undefined;
+    if (!Number.isFinite(nextExpiry)) return;
+    yaspChunkStatsExpiryAt = nextExpiry;
+    yaspChunkStatsExpiryTimer = setTimeout(
+        () => {
+            yaspChunkStatsExpiryTimer = undefined;
+            yaspChunkStatsExpiryAt = undefined;
+            const now = Date.now();
+            pruneYaspChunkStats(now);
+            scheduleYaspChunkStatsExpiry(now);
+        },
+        Math.max(1, nextExpiry - now),
+    );
+    yaspChunkStatsExpiryTimer.unref();
 };
 
 const isPermanentWasapiExclusiveFailure = (error) =>
@@ -1897,13 +1940,7 @@ const configureYaspSource = (payload = {}) => {
     const source = String(payload.source ?? '');
     const sourceKey = getSourceKey(source);
     const config = payload.config && typeof payload.config === 'object' ? payload.config : {};
-    sources.set(sourceKey, {
-        source,
-        sourceKey,
-        configuredAt: Date.now(),
-        hasAudioDecodingKey: Boolean(config.audioDecodingKey),
-        mirrorUrlCount: Array.isArray(config.mirrorUrls) ? config.mirrorUrls.length : 0,
-    });
+    sourceConfigurationCount += 1;
 
     logger.info('YASP native audio source configured', {
         sourceHash: hashValue(sourceKey),
@@ -1948,7 +1985,6 @@ const receiveYaspChunk = (payload = {}, chunk) => {
     stat.chunks += 1;
     stat.bytes += chunkBuffer.byteLength;
     stat.lastChunkAt = now;
-    stat.lastMeta = payload.meta ?? null;
     const appendSequence = normalizeNumber(payload?.meta?.appendSequence);
     if (Number.isFinite(appendSequence)) {
         if (Number.isFinite(stat.lastAppendSequence) && appendSequence <= stat.lastAppendSequence) {
@@ -1967,8 +2003,6 @@ const receiveYaspChunk = (payload = {}, chunk) => {
     if (mp4ChunkInfo.hasInitSegment) {
         if (mp4ChunkInfo.initSegment.byteLength <= YASP_WASAPI_INIT_CHUNK_LIMIT_BYTES) {
             stat.initChunk = mp4ChunkInfo.initSegment;
-            stat.initChunkAt = now;
-            stat.initChunkTopLevelBoxes = mp4ChunkInfo.topLevelBoxes;
             stat.initChunkBytes = mp4ChunkInfo.initSegment.byteLength;
             stat.lastInitChunkError = null;
         } else {
@@ -2027,6 +2061,8 @@ const receiveYaspChunk = (payload = {}, chunk) => {
         });
     }
 
+    pruneYaspChunkStats(now);
+    scheduleYaspChunkStatsExpiry(now);
     if (stat.chunks === 1 || stat.chunks % 256 === 0 || now - stat.lastLogAt > 10000) {
         stat.lastLogAt = now;
         logger.info('YASP native audio chunk tap', {
@@ -2070,7 +2106,6 @@ const resetYaspSource = (payload = {}) => {
         stopWasapiExclusiveOutput('source reset');
     }
 
-    sources.delete(sourceKey);
     for (const key of Array.from(chunkStats.keys())) {
         if ((workerId && key.startsWith(`${workerId}:`)) || key.startsWith(`${sourceKey}:`)) {
             chunkStats.delete(key);
@@ -2083,6 +2118,7 @@ const resetYaspSource = (payload = {}) => {
         }
     }
 
+    scheduleYaspChunkStatsExpiry();
     logger.info('YASP native audio source reset', { sourceHash, workerId });
 };
 exports.resetYaspSource = resetYaspSource;

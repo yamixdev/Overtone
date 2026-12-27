@@ -11,9 +11,12 @@ export function pulseSyncYaspWorkerBootstrap(
     const messageMarker = '__pulseSyncNativeAudio';
     const mode = tapMode === 'stream' ? 'stream' : 'metadata';
     const metadataProbeLimit = Number.isFinite(Number(probeLimit)) ? Number(probeLimit) : 8;
-    const feederStates = new WeakMap<object, { feederId: number; currentTrack: unknown; streamGeneration: number }>();
+    const feederStates = new WeakMap<
+        object,
+        { feederId: number; currentTrack: unknown; streamGeneration: number; probeCount: number }
+    >();
+    const fallbackProbeState = { currentTrack: null as unknown, probeCount: 0 };
     const mediaSources = new WeakMap<object, { url: string }>();
-    const probeCounts = new Map<string, number>();
     let nextFeederId = 1;
     let nextAppendSequence = 1;
 
@@ -53,34 +56,41 @@ export function pulseSyncYaspWorkerBootstrap(
         let state = feederStates.get(feeder);
 
         if (!state) {
-            state = { feederId: nextFeederId++, currentTrack, streamGeneration: 1 };
+            state = { feederId: nextFeederId++, currentTrack, streamGeneration: 1, probeCount: 0 };
             feederStates.set(feeder, state);
         } else if (currentTrack == null && state.currentTrack != null) {
             state.currentTrack = null;
             state.streamGeneration += 1;
+            state.probeCount = 0;
         } else if (currentTrack != null && currentTrack !== state.currentTrack) {
             if (state.currentTrack != null) {
                 state.streamGeneration += 1;
             }
 
             state.currentTrack = currentTrack;
+            state.probeCount = 0;
         }
 
         return { feederId: state.feederId, streamGeneration: state.streamGeneration };
     };
-    const shouldPostChunk = (feederId: number, currentTrack: unknown) => {
+    const shouldPostChunk = (feeder: unknown, currentTrack: unknown) => {
         if (mode === 'stream') {
             return true;
         }
 
-        const key = `${feederId}:${currentTrack ?? 'unknown'}`;
-        const count = probeCounts.get(key) ?? 0;
+        const state = feeder && typeof feeder === 'object' ? feederStates.get(feeder) : undefined;
+        const probe = state ?? fallbackProbeState;
 
-        if (count >= metadataProbeLimit) {
+        if (!state && probe.currentTrack !== currentTrack) {
+            probe.currentTrack = currentTrack;
+            probe.probeCount = 0;
+        }
+
+        if (probe.probeCount >= metadataProbeLimit) {
             return false;
         }
 
-        probeCounts.set(key, count + 1);
+        probe.probeCount += 1;
 
         return true;
     };
@@ -170,7 +180,7 @@ export function pulseSyncYaspWorkerBootstrap(
 
             const identity = getFeederIdentity(feeder, stream.currentTrack);
 
-            if (!shouldPostChunk(identity.feederId, stream.currentTrack)) {
+            if (!shouldPostChunk(feeder, stream.currentTrack)) {
                 return;
             }
 

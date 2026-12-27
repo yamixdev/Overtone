@@ -1,7 +1,15 @@
 const sharp = require('./sharp.js');
+const ByteLruCache = require('./byteLruCache.js');
 
-const roundedMaskCache = new Map();
-const preparedTrackImageCache = new WeakMap();
+// Weak keys do not pin encoded originals. Only raster results are retained in a byte-bounded LRU.
+const roundedMaskCache = new ByteLruCache(32, 256 * 1024);
+let preparedTrackImageKeys = new WeakMap();
+const preparedTrackImageCache = new ByteLruCache(128, 12 * 1024 * 1024);
+const createPreparedTrackImageRegistry = () =>
+    new FinalizationRegistry((sizeKeys) => {
+        for (const key of sizeKeys.values()) preparedTrackImageCache.delete(key);
+    });
+let preparedTrackImageRegistry = createPreparedTrackImageRegistry();
 const TRACK_IMAGE_PADDING = 2;
 
 function clamp(value, min, max) {
@@ -44,7 +52,7 @@ async function applyRoundedCorners(inputBuffer, width, height, radius) {
                 />
             </svg>
         `);
-        roundedMaskCache.set(roundedMaskCacheKey, roundedMask);
+        roundedMaskCache.set(roundedMaskCacheKey, roundedMask, roundedMask.byteLength);
     }
 
     const data = await sharp(inputBuffer)
@@ -79,23 +87,43 @@ async function prepareTrackImage(trackBuffer, size) {
         return null;
     }
 
-    let sizeCache = preparedTrackImageCache.get(trackBuffer);
-    if (!sizeCache) {
-        sizeCache = new Map();
-        preparedTrackImageCache.set(trackBuffer, sizeCache);
+    let sizeKeys = preparedTrackImageKeys.get(trackBuffer);
+    if (!sizeKeys) {
+        sizeKeys = new Map();
+        preparedTrackImageKeys.set(trackBuffer, sizeKeys);
+        preparedTrackImageRegistry.register(trackBuffer, sizeKeys);
     }
 
-    const cachedImage = sizeCache.get(size);
+    const existingKey = sizeKeys.get(size);
+    const cachedImage = preparedTrackImageCache.get(existingKey);
     if (cachedImage) {
+        sizeKeys.delete(size);
+        sizeKeys.set(size, existingKey);
         return await cachedImage;
     }
 
+    if (existingKey) sizeKeys.delete(size);
+    // Keep at most four DPI/height variants per encoded source.
+    if (sizeKeys.size >= 4) {
+        const oldestSize = sizeKeys.keys().next().value;
+        preparedTrackImageCache.delete(sizeKeys.get(oldestSize));
+        sizeKeys.delete(oldestSize);
+    }
+
+    const cacheKey = Symbol();
     const radius = getWindowsLikeRadius(size);
-    const preparedImagePromise = applyRoundedCorners(trackBuffer, size, size, radius).catch((error) => {
-        sizeCache.delete(size);
-        throw error;
-    });
-    sizeCache.set(size, preparedImagePromise);
+    const preparedImagePromise = applyRoundedCorners(trackBuffer, size, size, radius)
+        .then((image) => {
+            preparedTrackImageCache.reweight(cacheKey, preparedImagePromise, image.data.byteLength);
+            return image;
+        })
+        .catch((error) => {
+            preparedTrackImageCache.delete(cacheKey, preparedImagePromise);
+            if (sizeKeys.get(size) === cacheKey) sizeKeys.delete(size);
+            throw error;
+        });
+    sizeKeys.set(size, cacheKey);
+    preparedTrackImageCache.set(cacheKey, preparedImagePromise, 0);
 
     return await preparedImagePromise;
 }
@@ -626,4 +654,18 @@ async function drawThumbnailTransition(
 module.exports = {
     drawThumbnail,
     drawThumbnailTransition,
+    clearCaches() {
+        preparedTrackImageKeys = new WeakMap();
+        preparedTrackImageRegistry = createPreparedTrackImageRegistry();
+        preparedTrackImageCache.clear();
+        roundedMaskCache.clear();
+    },
+    getMemoryDiagnostics() {
+        return {
+            preparedRasterCount: preparedTrackImageCache.size,
+            preparedRasterBytes: preparedTrackImageCache.bytes,
+            roundedMaskCount: roundedMaskCache.size,
+            roundedMaskBytes: roundedMaskCache.bytes,
+        };
+    },
 };

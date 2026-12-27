@@ -11,6 +11,7 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Logger_js_1 = require('../../packages/logger/Logger.js');
 const thumbnailDrawner = require('./thumbnailDrawner.js');
+const ByteLruCache = require('./byteLruCache.js');
 const taskBarExtensionLogger = new Logger_js_1.Logger('TaskBarExtension');
 
 const requireIfExists =
@@ -60,7 +61,7 @@ let activeThumbnailAnimation = null;
 let pendingTaskbarPlayState = null;
 let nativeThemeListener = null;
 let lastThumbarStateKey = null;
-const defaultTrackCoverBufferCache = new Map();
+const defaultTrackCoverBufferCache = new ByteLruCache(4, 1024 * 1024);
 let defaultTrackCoverTemplate = null;
 const DEFAULT_TRACK_COVER_SIZE = 200;
 
@@ -74,73 +75,10 @@ const isInTransitionAnimationDeadline = () => {
     return transitionAnimationDeadline >= Date.now();
 };
 
-/**
- * Простой LRU-кэш на Map.
- * Самый старый элемент всегда первый в map.keys().
- */
-class LRUCache {
-    constructor(limit = 100) {
-        if (!Number.isInteger(limit) || limit <= 0) {
-            throw new Error('limit must be a positive integer');
-        }
-
-        this.limit = limit;
-        this.map = new Map();
-    }
-
-    get size() {
-        return this.map.size;
-    }
-
-    get(key) {
-        if (!this.map.has(key)) {
-            return undefined;
-        }
-
-        const value = this.map.get(key);
-
-        // Обновляем "свежесть"
-        this.map.delete(key);
-        this.map.set(key, value);
-
-        return value;
-    }
-
-    set(key, value) {
-        if (this.map.has(key)) {
-            this.map.delete(key);
-            this.map.set(key, value);
-            return;
-        }
-
-        if (this.map.size >= this.limit) {
-            const oldestKey = this.map.keys().next().value;
-            this.map.delete(oldestKey);
-        }
-
-        this.map.set(key, value);
-    }
-
-    has(key) {
-        return this.map.has(key);
-    }
-
-    delete(key) {
-        return this.map.delete(key);
-    }
-
-    clear() {
-        this.map.clear();
-    }
-}
-
-/**
- * Кэш уже загруженных изображений.
- * key = image url
- * value = Buffer
- */
-const imageBufferCache = new LRUCache(100);
-const renderedThumbnailBufferCache = new LRUCache(24);
+// Bound retained bytes as well as entry count. Oversized results still render normally.
+const imageBufferCache = new ByteLruCache(100, 16 * 1024 * 1024);
+const renderedThumbnailBufferCache = new ByteLruCache(24, 8 * 1024 * 1024);
+let thumbnailCacheGeneration = 0;
 
 /**
  * Хранилище активных запросов.
@@ -149,12 +87,23 @@ const renderedThumbnailBufferCache = new LRUCache(24);
  */
 const pendingImageRequests = new Map();
 
+const clearThumbnailCaches = () => {
+    thumbnailCacheGeneration++;
+    pendingImageRequests.clear();
+    imageBufferCache.clear();
+    renderedThumbnailBufferCache.clear();
+    defaultTrackCoverBufferCache.clear();
+    thumbnailDrawner.clearCaches();
+};
+
 exports.getMemoryDiagnostics = () => ({
     encodedCoverCount: imageBufferCache.size,
-    encodedCoverBytes: Array.from(imageBufferCache.map.values()).reduce((sum, buffer) => sum + buffer.byteLength, 0),
+    encodedCoverBytes: imageBufferCache.bytes,
     renderedThumbnailCount: renderedThumbnailBufferCache.size,
+    renderedThumbnailBytes: renderedThumbnailBufferCache.bytes,
     defaultCoverCount: defaultTrackCoverBufferCache.size,
-    defaultCoverBytes: Array.from(defaultTrackCoverBufferCache.values()).reduce((sum, buffer) => sum + buffer.byteLength, 0),
+    defaultCoverBytes: defaultTrackCoverBufferCache.bytes,
+    ...thumbnailDrawner.getMemoryDiagnostics(),
     pendingImageRequestCount: pendingImageRequests.size,
     sharpCache: sharp?.cache?.() ?? null,
     sharpCounters: sharp?.counters?.() ?? null,
@@ -181,6 +130,7 @@ const getImageBufferCached = async (url) => {
         return pendingImageRequests.get(url);
     }
 
+    const generation = thumbnailCacheGeneration;
     const requestPromise = (async () => {
         taskBarExtensionLogger.log(`Image cache miss, fetching: ${url}`);
 
@@ -193,9 +143,9 @@ const getImageBufferCached = async (url) => {
         const arrayBuffer = await response.arrayBuffer();
         const imageBuffer = Buffer.from(arrayBuffer);
 
-        imageBufferCache.set(url, imageBuffer);
-
-        taskBarExtensionLogger.log(`Image cached: ${url}. Cache size: ${imageBufferCache.size}`);
+        if (generation === thumbnailCacheGeneration) {
+            imageBufferCache.set(url, imageBuffer, imageBuffer.byteLength);
+        }
 
         return imageBuffer;
     })();
@@ -205,7 +155,7 @@ const getImageBufferCached = async (url) => {
     try {
         return await requestPromise;
     } finally {
-        pendingImageRequests.delete(url);
+        if (pendingImageRequests.get(url) === requestPromise) pendingImageRequests.delete(url);
     }
 };
 
@@ -240,7 +190,7 @@ const getDefaultTrackCoverTemplate = () => {
     return defaultTrackCoverTemplate;
 };
 
-const getDefaultTrackCoverBuffer = async (variant = systemTheme, size = DEFAULT_TRACK_COVER_SIZE) => {
+const getDefaultTrackCoverBuffer = async (variant = systemTheme, size = DEFAULT_TRACK_COVER_SIZE, generation = thumbnailCacheGeneration) => {
     const cacheKey = `${variant}:${size}`;
     const cachedBuffer = defaultTrackCoverBufferCache.get(cacheKey);
     if (cachedBuffer) {
@@ -266,7 +216,7 @@ const getDefaultTrackCoverBuffer = async (variant = systemTheme, size = DEFAULT_
             .toPNG();
     }
 
-    defaultTrackCoverBufferCache.set(cacheKey, buffer);
+    if (generation === thumbnailCacheGeneration) defaultTrackCoverBufferCache.set(cacheKey, buffer, buffer.byteLength);
     return buffer;
 };
 
@@ -290,16 +240,17 @@ const getTrackImageBuffer = async (track) => {
         return undefined;
     }
 
+    const generation = thumbnailCacheGeneration;
     const coverUrl = getTrackCoverUrl(track);
     if (!coverUrl) {
-        return getDefaultTrackCoverBuffer();
+        return getDefaultTrackCoverBuffer(undefined, undefined, generation);
     }
 
     try {
         return await getImageBufferCached(coverUrl);
     } catch (error) {
         taskBarExtensionLogger.warn(`Failed to load cover for track ${track.id ?? 'unknown'}, using default cover.`, error);
-        return getDefaultTrackCoverBuffer();
+        return getDefaultTrackCoverBuffer(undefined, undefined, generation);
     }
 };
 
@@ -447,11 +398,15 @@ const renderThumbnailState = async (iconicThumbnail, width, height, renderState,
     if (!thumbnailBufferPromise) {
         thumbnailBufferPromise = thumbnailDrawner
             .drawThumbnail(width, height, renderState.previousTrack, renderState.currentTrack, renderState.nextTrack, renderState.isPlaying)
+            .then((buffer) => {
+                renderedThumbnailBufferCache.reweight(cacheKey, thumbnailBufferPromise, buffer?.byteLength ?? 0);
+                return buffer;
+            })
             .catch((error) => {
-                renderedThumbnailBufferCache.delete(cacheKey);
+                renderedThumbnailBufferCache.delete(cacheKey, thumbnailBufferPromise);
                 throw error;
             });
-        renderedThumbnailBufferCache.set(cacheKey, thumbnailBufferPromise);
+        renderedThumbnailBufferCache.set(cacheKey, thumbnailBufferPromise, 0);
     }
 
     const thumbnailBuffer = await thumbnailBufferPromise;
@@ -486,6 +441,21 @@ const taskBarExtension = (window) => {
     };
 
     electron_1.nativeTheme.on('updated', nativeThemeListener);
+    const themeListener = nativeThemeListener;
+    window.once('closed', () => {
+        if (nativeThemeListener !== themeListener) return;
+        electron_1.nativeTheme.removeListener('updated', themeListener);
+        nativeThemeListener = null;
+        cancelPendingTaskbarPlayState();
+        thumbnailRenderRequestId++;
+        thumbnailAnimationToken++;
+        activeThumbnailAnimation = null;
+        lastThumbnailRenderState = null;
+        lastThumbnailPresentationMode = null;
+        lastThumbnailRequestStateKey = null;
+        lastThumbarStateKey = null;
+        clearThumbnailCaches();
+    });
 
     if (native && (settings?.enable ?? true)) {
         const iconicThumbnail = native.getDWMIconicThumbnailInstance(window);
@@ -499,8 +469,12 @@ const taskBarExtension = (window) => {
             void setIconicThumbnail(playerState, { force: true });
         };
         const stopWatchingThumbnail = store_js_1.onDidChange(coverAsThumbnailKey, (enabled) => {
-            if (enabled === false) void clearIconicThumbnail();
-            else if (playerState?.track) void setIconicThumbnail(playerState, { force: true });
+            if (enabled === false) {
+                clearThumbnailCaches();
+                void clearIconicThumbnail();
+            } else if (playerState?.track) {
+                void setIconicThumbnail(playerState, { force: true });
+            }
         });
         window.once('closed', stopWatchingThumbnail);
     }

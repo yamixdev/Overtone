@@ -86,7 +86,13 @@ function normalizeValue(value: unknown, fallback: StoredSettingValue): StoredSet
     return (value ?? null) as StoredSettingValue;
 }
 
-export function SchemaSettingsSection({ api, displayMaxFps, onRestartRequired, schema, extraItems = [] }: SchemaSettingsSectionProps) {
+export function SchemaSettingsSection({
+    api,
+    displayMaxFps,
+    onRestartRequired,
+    schema,
+    extraItems = [],
+}: SchemaSettingsSectionProps) {
     const platform = usePlatform(api);
     const ynisonExperimentEnabled = useYnisonExperimentEnabled();
     const descriptors = useMemo(() => collectDescriptors(schema), [schema]);
@@ -116,9 +122,6 @@ export function SchemaSettingsSection({ api, displayMaxFps, onRestartRequired, s
 
     useEffect(() => {
         if (!api) {
-            setLoadingKeys(new Set());
-            setError('API настроек недоступен');
-
             return;
         }
 
@@ -397,7 +400,7 @@ export function SchemaSettingsSection({ api, displayMaxFps, onRestartRequired, s
         <SettingsSection
             title={schema.title}
             items={[...renderedItems, ...extraItems]}
-            error={(schema.requiresPremium ? premium.error : undefined) ?? error}
+            error={api ? ((schema.requiresPremium ? premium.error : undefined) ?? error) : 'API настроек недоступен'}
         />
     );
 }

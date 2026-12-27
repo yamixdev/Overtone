@@ -24,14 +24,12 @@ function normalizeValue<T extends ModSettingValue>(value: unknown, fallback: T):
 export function useModSetting<T extends ModSettingValue>(api: ModSettingsApi | undefined, key: string, fallback: T) {
     const snapshot = api?.getModSettingSnapshot(key);
     const [value, setValue] = useState(() => normalizeValue(snapshot, fallback));
-    const [isLoading, setIsLoading] = useState(snapshot === undefined);
+    const [loaded, setLoaded] = useState<{ api: ModSettingsApi; key: string }>();
+    const isLoading = Boolean(api && snapshot === undefined && (loaded?.api !== api || loaded?.key !== key));
     const [error, setError] = useState<string>();
 
     useEffect(() => {
         if (!api) {
-            setIsLoading(false);
-            setError('API настроек недоступен');
-
             return;
         }
 
@@ -47,12 +45,12 @@ export function useModSetting<T extends ModSettingValue>(api: ModSettingsApi | u
             setError(undefined);
         });
 
-        setIsLoading(snapshot === undefined);
         void api
             .getModSetting(key)
             .then((currentValue) => {
                 if (active && !receivedUpdate) {
                     setValue(normalizeValue(currentValue, fallback));
+                    setError(undefined);
                 }
             })
             .catch((reason: unknown) => {
@@ -62,7 +60,7 @@ export function useModSetting<T extends ModSettingValue>(api: ModSettingsApi | u
             })
             .finally(() => {
                 if (active) {
-                    setIsLoading(false);
+                    setLoaded({ api, key });
                 }
             });
 
@@ -97,5 +95,5 @@ export function useModSetting<T extends ModSettingValue>(api: ModSettingsApi | u
         [api, key, value],
     );
 
-    return { error, isLoading, update, value };
+    return { error: api ? error : 'API настроек недоступен', isLoading, update, value };
 }

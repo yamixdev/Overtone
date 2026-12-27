@@ -3,13 +3,11 @@ import type { ModSettingsApi } from '../api/modSettings';
 
 export function usePremiumStatus(api: ModSettingsApi | undefined) {
     const [error, setError] = useState<string>();
-    const [isLoading, setIsLoading] = useState(true);
+    const [loadedApi, setLoadedApi] = useState<ModSettingsApi>();
     const [value, setValue] = useState(false);
 
     useEffect(() => {
         if (!api) {
-            setIsLoading(false);
-
             return;
         }
 
@@ -20,6 +18,7 @@ export function usePremiumStatus(api: ModSettingsApi | undefined) {
             .then((nextValue) => {
                 if (active) {
                     setValue(nextValue);
+                    setError(undefined);
                 }
             })
             .catch((reason: unknown) => {
@@ -29,7 +28,7 @@ export function usePremiumStatus(api: ModSettingsApi | undefined) {
             })
             .finally(() => {
                 if (active) {
-                    setIsLoading(false);
+                    setLoadedApi(api);
                 }
             });
 
@@ -38,5 +37,5 @@ export function usePremiumStatus(api: ModSettingsApi | undefined) {
         };
     }, [api]);
 
-    return { error, isLoading, value };
+    return { error, isLoading: Boolean(api && loadedApi !== api), value: Boolean(api && value) };
 }

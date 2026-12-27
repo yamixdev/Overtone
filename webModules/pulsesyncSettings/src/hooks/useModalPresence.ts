@@ -20,9 +20,8 @@ export function useModalPresence(initiallyOpen = false) {
         }
     }, []);
 
-    const open = useCallback(() => {
+    const showAfterMount = useCallback(() => {
         clearPending();
-        setIsMounted(true);
         animationFrameRef.current = window.requestAnimationFrame(() => {
             animationFrameRef.current = window.requestAnimationFrame(() => {
                 animationFrameRef.current = undefined;
@@ -30,6 +29,11 @@ export function useModalPresence(initiallyOpen = false) {
             });
         });
     }, [clearPending]);
+
+    const open = useCallback(() => {
+        setIsMounted(true);
+        showAfterMount();
+    }, [showAfterMount]);
 
     const close = useCallback(() => {
         clearPending();
@@ -48,11 +52,11 @@ export function useModalPresence(initiallyOpen = false) {
 
     useEffect(() => {
         if (initiallyOpen) {
-            open();
+            showAfterMount();
         }
 
         return clearPending;
-    }, [clearPending, initiallyOpen, open]);
+    }, [clearPending, initiallyOpen, showAfterMount]);
 
     return { close, isMounted, isVisible, open };
 }

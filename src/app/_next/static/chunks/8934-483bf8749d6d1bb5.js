@@ -1061,6 +1061,28 @@
             };
         },
         19696: (e, t, r) => {
+            // for PulseSync: BEGIN document-local native icon sprite
+            const nativeIconSpriteReady = () => document.getElementById('__overtone_native_icon_sprite_v1__')?.isConnected === true;
+            const nativeIconSpriteUnready = () => false;
+            const subscribeNativeIconSprite = (listener) => {
+                document.addEventListener('overtone:native-icon-sprite', listener);
+                return () => document.removeEventListener('overtone:native-icon-sprite', listener);
+            };
+            function NativeIconSpriteUse({ source }) {
+                const ready = (0, n.useSyncExternalStore)(subscribeNativeIconSprite, nativeIconSpriteReady, nativeIconSpriteUnready);
+                const [documentRoot, setDocumentRoot] = (0, n.useState)(true);
+                const setUseRef = (0, n.useCallback)((node) => {
+                    if (node) setDocumentRoot(node.getRootNode() === document && !document.querySelector('base[href]'));
+                }, []);
+                const localId =
+                    ready && documentRoot && source.startsWith('/icons/sprite.svg#')
+                        ? 'overtone-native-icon-v1-' + source.slice('/icons/sprite.svg#'.length).replaceAll(' ', '_')
+                        : null;
+                const localHref = localId && document.getElementById(localId)?.localName === 'symbol' ? '#' + localId : undefined;
+                // SVG2 href takes precedence; preserve xlinkHref for fallback and theme selectors.
+                return (0, s.jsx)('use', { xlinkHref: source, href: localHref, ref: setUseRef });
+            }
+            // for PulseSync: END document-local native icon sprite
             r.d(t, { t: () => c });
             // for PulseSync WebHost: BEGIN native icon lookup compatibility for addon menus and notifications
             r.d(t, { I: () => c, resolveIcon: () => resolveIcon });
@@ -1449,7 +1471,9 @@
                     let d = a[c ? `${l}_${c}` : l];
                     if (!d) return null;
                     let p = { className: (0, o.t)(i.root, t, i[`root_size_${c}`]), focusable: r, 'aria-label': e, ...u, 'aria-hidden': !e, ref: _ };
-                    return 'string' == typeof d ? (0, n.createElement)('svg', p, (0, s.jsx)('use', { xlinkHref: d })) : (0, s.jsx)(d, { ...p });
+                    // for PulseSync: BEGIN native icon sprite reference
+                    return 'string' == typeof d ? (0, n.createElement)('svg', p, (0, s.jsx)(NativeIconSpriteUse, { source: d })) : (0, s.jsx)(d, { ...p });
+                    // for PulseSync: END native icon sprite reference
                 },
                 c = (0, n.forwardRef)((e, t) => (0, s.jsx)(l, { forwardRef: t, ...e }));
         },

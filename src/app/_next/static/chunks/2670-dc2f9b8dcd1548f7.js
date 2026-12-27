@@ -7621,6 +7621,84 @@
             let A = c.default.Fragment;
             function N(e) {
                 let { children: t } = e;
+                // for PulseSync: BEGIN one document-local native icon sprite after hydration
+                (0, c.useEffect)(() => {
+                    const controller = new AbortController();
+                    const spriteId = '__overtone_native_icon_sprite_v1__';
+                    const prefix = 'overtone-native-icon-v1-';
+                    const eventName = 'overtone:native-icon-sprite';
+                    let mountedSprite;
+                    const publish = () => document.dispatchEvent(new Event(eventName));
+                    const install = async () => {
+                        if (document.getElementById(spriteId) || document.querySelector('base[href]')) return;
+                        const response = await fetch('/icons/sprite.svg', { signal: controller.signal });
+                        if (!response.ok) return;
+                        const source = await response.text();
+                        if (source.length > 1024 * 1024 || /<!DOCTYPE/i.test(source)) return;
+                        const parsed = new DOMParser().parseFromString(source, 'image/svg+xml');
+                        const root = parsed.documentElement;
+                        const svgNamespace = 'http://www.w3.org/2000/svg';
+                        if (root.namespaceURI !== svgNamespace || root.localName !== 'svg' || parsed.querySelector('parsererror')) return;
+                        const allowedElements = new Set(['svg', 'defs', 'symbol', 'path', 'clipPath', 'rect', 'circle', 'g', 'mask']);
+                        const allowedStyles = new Set(['mix-blend-mode:overlay', 'mask-type:alpha']);
+                        const elements = [root, ...root.querySelectorAll('*')];
+                        const ids = new Map();
+                        const localIds = new Set();
+                        for (const element of elements) {
+                            if (element.namespaceURI !== svgNamespace || !allowedElements.has(element.localName)) return;
+                            for (const attr of Array.from(element.attributes)) {
+                                const key = attr.localName.toLowerCase();
+                                if (key.startsWith('on') || key === 'href' || (key === 'style' && !allowedStyles.has(attr.value))) return;
+                            }
+                            if (element.hasAttribute('id')) {
+                                const id = element.id;
+                                const localId = prefix + id.replaceAll(' ', '_');
+                                if (!/^[\w. -]+$/.test(id) || ids.has(id) || localIds.has(localId) || document.getElementById(localId)) return;
+                                ids.set(id, localId);
+                                localIds.add(localId);
+                            }
+                        }
+                        if (!ids.size || !root.querySelector('symbol')) return;
+                        for (const element of elements) {
+                            if (element.hasAttribute('id')) element.id = ids.get(element.id);
+                            for (const attr of Array.from(element.attributes)) {
+                                if (!/url\(/i.test(attr.value)) continue;
+                                let valid = true;
+                                const value = attr.value.replace(/url\(([^)]*)\)/gi, (match, reference) => {
+                                    if (!reference.startsWith('#') || !ids.has(reference.slice(1))) {
+                                        valid = false;
+                                        return match;
+                                    }
+                                    return 'url(#' + ids.get(reference.slice(1)) + ')';
+                                });
+                                if (!valid) return;
+                                attr.value = value;
+                            }
+                        }
+                        if (controller.signal.aborted || !document.body || document.getElementById(spriteId)) return;
+                        const sprite = document.importNode(root, true);
+                        sprite.id = spriteId;
+                        sprite.setAttribute('aria-hidden', 'true');
+                        sprite.setAttribute('focusable', 'false');
+                        sprite.setAttribute('width', '0');
+                        sprite.setAttribute('height', '0');
+                        sprite.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none';
+                        document.body.appendChild(sprite);
+                        mountedSprite = sprite;
+                        publish();
+                    };
+                    void install().catch(() => {
+                        // A failed sprite load preserves the original external references.
+                    });
+                    return () => {
+                        controller.abort();
+                        if (mountedSprite) {
+                            mountedSprite.remove();
+                            publish();
+                        }
+                    };
+                }, []);
+                // for PulseSync: END one document-local native icon sprite after hydration
                 return t;
             }
             let D = {

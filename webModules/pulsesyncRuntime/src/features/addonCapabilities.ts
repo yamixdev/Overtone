@@ -285,7 +285,7 @@ function getPageEntityRouteKey() {
     const [, routeType] = window.location.pathname.split('/');
     const type = routeType === 'playlists' ? 'playlist' : routeType;
 
-    if (!PAGE_ENTITY_TYPES.has(type as PageEntityType)) {
+    if (!PAGE_ENTITY_TYPES.has(type as PageEntityType) || (type === 'playlist' && routeType !== 'playlists')) {
         return '';
     }
 

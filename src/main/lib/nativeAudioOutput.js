@@ -1883,7 +1883,19 @@ const configureYaspSource = (payload = {}) => {
 };
 exports.configureYaspSource = configureYaspSource;
 
-const getYaspAudioFormat = () => lastYaspAudioFormat;
+const getYaspAudioFormat = (sourceIndex) => {
+    if (sourceIndex == null) return lastYaspAudioFormat;
+    // Preloading can replace the last event before the Wave badge subscribes.
+    // Reuse the bounded chunk stats, without retaining any additional audio.
+    const key = String(sourceIndex);
+    let match = String(lastYaspAudioFormat?.sourceIndex) === key ? lastYaspAudioFormat : null;
+    for (const stat of chunkStats.values()) {
+        const format = stat.lastFormat;
+        if (format?.sourceIndex == null || String(format.sourceIndex) !== key || format.updatedAt < (match?.updatedAt ?? 0)) continue;
+        match = format;
+    }
+    return match;
+};
 exports.getYaspAudioFormat = getYaspAudioFormat;
 
 const receiveYaspChunk = (payload = {}, chunk) => {
@@ -1973,6 +1985,7 @@ const receiveYaspChunk = (payload = {}, chunk) => {
         if (!nextYaspAudioFormat.channels || !nextYaspAudioFormat.sampleRate || !nextYaspAudioFormat.bitsPerSample) {
             nextYaspAudioFormat.parseDebug = stat.lastParseDebug;
         }
+        stat.lastFormat = nextYaspAudioFormat;
         if (!getYaspPreloadTarget(nextYaspAudioFormat)) {
             setLastYaspAudioFormat(nextYaspAudioFormat);
         }

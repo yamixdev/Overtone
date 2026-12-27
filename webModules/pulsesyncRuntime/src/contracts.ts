@@ -130,7 +130,7 @@ export type PulseSyncTrackQualityApi = {
 };
 
 export type NativeAudioOutputBridge = UnknownRecord & {
-    getYaspAudioFormat?: () => Promise<TrackFormat | null>;
+    getYaspAudioFormat?: (sourceIndex?: string | null) => Promise<TrackFormat | null>;
     reportWasapiExclusiveAudioParking?: (state: UnknownRecord) => void;
     isWasapiExclusiveOutputEnabled?: () => boolean;
     reportWasapiExclusivePlayerSeek?: (state: UnknownRecord) => void;

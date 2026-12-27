@@ -532,8 +532,8 @@ electron_1.contextBridge.exposeInMainWorld('nativeAudioOutput', {
     getWasapiExclusiveStatus() {
         return electron_1.ipcRenderer.invoke(events_js_1.Events.NATIVE_AUDIO_OUTPUT_GET_WASAPI_EXCLUSIVE_STATUS);
     },
-    getYaspAudioFormat() {
-        return electron_1.ipcRenderer.invoke(events_js_1.Events.NATIVE_AUDIO_OUTPUT_GET_YASP_AUDIO_FORMAT);
+    getYaspAudioFormat(sourceIndex) {
+        return electron_1.ipcRenderer.invoke(events_js_1.Events.NATIVE_AUDIO_OUTPUT_GET_YASP_AUDIO_FORMAT, sourceIndex);
     },
     listWasapiExclusiveDevices(options = {}) {
         return electron_1.ipcRenderer.invoke(events_js_1.Events.NATIVE_AUDIO_OUTPUT_LIST_WASAPI_EXCLUSIVE_DEVICES, {

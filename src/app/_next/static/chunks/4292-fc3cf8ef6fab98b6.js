@@ -8651,10 +8651,13 @@
                             }
                             if (trackId != null && bitrateKbits != null) lastBitrate = { trackId, quality, codec, value: bitrateKbits };
                             const format = [quality, codec].filter(Boolean).join(': ');
-                            const resolution = bitsPerSample && sampleRate ? `${bitsPerSample}/${Math.round(sampleRate / 100) / 10}` : null;
+                            const resolution = [
+                                bitsPerSample ? `${bitsPerSample} бит` : null,
+                                sampleRate ? `${Math.round(sampleRate / 100) / 10} кГц` : null,
+                            ].filter(Boolean).join(' / ');
                             const displayedBitrate = info ? (bitrateKbits ?? lastBitrate?.value) : null;
-                            const bitrate = displayedBitrate != null ? `${displayedBitrate} kbits/s` : null;
-                            const label = [format, resolution, bitrate].filter(Boolean).join(' ');
+                            const bitrate = displayedBitrate != null ? `${displayedBitrate} кбит/с` : null;
+                            const label = [format, resolution, bitrate].filter(Boolean).join(' · ');
                             if (label === latestLabel) return;
                             latestLabel = label;
                             updateLabel(label);

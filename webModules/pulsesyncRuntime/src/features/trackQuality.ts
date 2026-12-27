@@ -136,9 +136,12 @@ export function buildTrackQualityInfo(
     const sourceFormat = format && typeof format === 'object' ? format : {};
     const fallback = fallbackDownloadInfo && typeof fallbackDownloadInfo === 'object' ? fallbackDownloadInfo : {};
     const codec = normalizeCodec(sourceFormat.codec ?? fallback.codec);
-    const bitrateKbits = normalizeBitrate(sourceFormat.bitrate) ?? normalizeBitrate(fallback.bitrate);
-    const parsedBitsPerSample = normalizeNumber(sourceFormat.bitsPerSample);
-    const sampleRate = normalizeNumber(sourceFormat.sampleRate);
+    const bitrateKbits =
+        normalizeBitrate(sourceFormat.bitrate) ?? normalizeBitrate(fallback.bitrate ?? fallback.bitrateInKbps);
+    const parsedBitsPerSample =
+        normalizeNumber(sourceFormat.bitsPerSample) ?? normalizeNumber(fallback.bitsPerSample ?? fallback.bitDepth);
+    const sampleRate =
+        normalizeNumber(sourceFormat.sampleRate) ?? normalizeNumber(fallback.sampleRate ?? fallback.audioSamplingRate);
     const bitsPerSample = parsedBitsPerSample ?? (codec && !['FLAC', 'ALAC'].includes(codec) ? 16 : null);
     const quality = normalizeRank(sourceFormat, fallback, bitrateKbits, codec);
 
@@ -161,9 +164,9 @@ export function buildTrackQualityInfo(
     };
 }
 
-async function readYaspAudioFormat() {
+async function readYaspAudioFormat(sourceIndex: string | null) {
     try {
-        return (await window.nativeAudioOutput?.getYaspAudioFormat?.()) ?? null;
+        return (await window.nativeAudioOutput?.getYaspAudioFormat?.(sourceIndex)) ?? null;
     } catch (error) {
         console.debug('[PulseSync] Failed to read YASP audio format:', error);
 
@@ -178,7 +181,7 @@ function subscribeToCurrentTrack(
     let current = getCurrentTrackSource(player);
     const formatsBySource = new Map<string, TrackFormat>();
     let lastFormatSourceIndex: string | null = null;
-    let receivedFormatEvent = false;
+    let requestRevision = 0;
     let disposed = false;
     let retry: ReturnType<typeof setInterval> | undefined;
     const publish = () => {
@@ -205,6 +208,7 @@ function subscribeToCurrentTrack(
 
         current = next;
         publish();
+        requestFormat();
     };
     const updateFormat = (format: TrackFormat | null) => {
         const sourceIndex = normalizeSourceIndex(format?.sourceIndex);
@@ -216,6 +220,17 @@ function subscribeToCurrentTrack(
                 publish();
             }
         } else if (format && sourceIndex !== null) {
+            const previous = formatsBySource.get(sourceIndex);
+
+            if (previous && previous.workerId === format.workerId && previous.codec === format.codec) {
+                format = {
+                    ...format,
+                    bitrate: format.bitrate ?? previous.bitrate,
+                    bitsPerSample: format.bitsPerSample ?? previous.bitsPerSample,
+                    sampleRate: format.sampleRate ?? previous.sampleRate,
+                };
+            }
+
             formatsBySource.delete(sourceIndex);
             formatsBySource.set(sourceIndex, format);
 
@@ -234,9 +249,35 @@ function subscribeToCurrentTrack(
 
         lastFormatSourceIndex = sourceIndex;
     };
+    const requestFormat = () => {
+        const revision = ++requestRevision;
+        const { sourceIndex, downloadInfo } = current;
+
+        if (sourceIndex === null || !canUseYaspFormat(downloadInfo)) {
+            return;
+        }
+
+        void readYaspAudioFormat(sourceIndex).then((value) => {
+            if (
+                !disposed &&
+                revision === requestRevision &&
+                value &&
+                normalizeSourceIndex(value.sourceIndex) === sourceIndex
+            ) {
+                updateFormat(value);
+            }
+        });
+    };
     const refresh = () => {
         clearInterval(retry);
+
+        const previous = current;
+
         readSource();
+
+        if (previous === current && current.sourceIndex !== null && !formatsBySource.has(current.sourceIndex)) {
+            requestFormat();
+        }
 
         // Sonata fills mediaSourceData asynchronously without notifying currentEntity again.
         let attempts = 10;
@@ -252,19 +293,19 @@ function subscribeToCurrentTrack(
     const unsubscribeTrack = player?.state?.queueState?.currentEntity?.onChange?.(refresh);
     const unsubscribePlayback = player?.state?.playerState?.status?.onChange?.(refresh);
     const unsubscribeFormat = window.musicDesktop?.pulsesync.audio.onFormatChanged?.((value) => {
-        receivedFormatEvent = true;
+        const format = value as TrackFormat | null;
+
         readSource();
-        updateFormat(value as TrackFormat | null);
+
+        if (!format || normalizeSourceIndex(format.sourceIndex) === current.sourceIndex) {
+            requestRevision++;
+        }
+
+        updateFormat(format);
     });
 
     refresh();
     publish();
-
-    void readYaspAudioFormat().then((value) => {
-        if (!disposed && !receivedFormatEvent) {
-            updateFormat(value);
-        }
-    });
 
     return () => {
         disposed = true;
@@ -302,7 +343,7 @@ export function installTrackQualityApi() {
                 return updateFromFormat(null, downloadInfo);
             }
 
-            const format = await readYaspAudioFormat();
+            const format = await readYaspAudioFormat(initial.sourceIndex);
             const current = getCurrentTrackSource(player);
 
             if (

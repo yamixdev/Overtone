@@ -1219,9 +1219,8 @@ const handleApplicationEvents = (window) => {
         eventsLogger.info('Event received', events_js_1.Events.NATIVE_AUDIO_OUTPUT_WASAPI_PLAYER_SEEK, payload);
         nativeAudioOutput.seekWasapiExclusiveOutput(payload);
     });
-    ipcRegistry.handle(events_js_1.Events.NATIVE_AUDIO_OUTPUT_GET_YASP_AUDIO_FORMAT, () => {
-        eventsLogger.info(`Event received`, events_js_1.Events.NATIVE_AUDIO_OUTPUT_GET_YASP_AUDIO_FORMAT);
-        return nativeAudioOutput.getYaspAudioFormat();
+    ipcRegistry.handle(events_js_1.Events.NATIVE_AUDIO_OUTPUT_GET_YASP_AUDIO_FORMAT, (_event, sourceIndex) => {
+        return nativeAudioOutput.getYaspAudioFormat(sourceIndex);
     });
     ipcRegistry.handle(events_js_1.Events.NATIVE_AUDIO_OUTPUT_GET_WASAPI_EXCLUSIVE_STATUS, () => {
         eventsLogger.info(`Event received`, events_js_1.Events.NATIVE_AUDIO_OUTPUT_GET_WASAPI_EXCLUSIVE_STATUS);

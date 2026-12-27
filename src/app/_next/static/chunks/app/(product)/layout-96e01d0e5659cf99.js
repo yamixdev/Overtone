@@ -15174,7 +15174,7 @@
                         pulseSyncCanRetainAudioPreloads() &&
                         this.variables.isMediaSourcePreloadEnabled &&
                         !window.pulsesyncApi?.getTrackReplacement?.(t.data.meta.id) &&
-                        cachedSource instanceof tN &&
+                        cachedSource instanceof tj &&
                         this.getPreloadedFileInfo({ entity: t, disableCache: a }) &&
                         (cachedSource.data.transport !== tW.o.ENCRAW || i$.DM.includes(cachedSource.data.codec))
                     ) {

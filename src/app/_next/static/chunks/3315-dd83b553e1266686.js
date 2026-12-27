@@ -185,7 +185,9 @@
                 y = a(56712),
                 g = a(26243),
                 h = a.n(g);
-            let v = (0, r.PA)((e) => {
+            // for PulseSync: BEGIN keep destroyed Track nodes out of hook-bearing rows
+            const pulseSyncIsTrackAlive = (track) => !!track && (!track.$treenode || a(40753)._n(track));
+            let pulseSyncLiveTrackRow = (0, r.PA)((e) => {
                 var t;
                 let {
                         track: a,
@@ -209,18 +211,22 @@
                     } = (0, d.g)(),
                     L = (0, o.X)(a.trackSource, { isMobile: N }),
                     j = (0, s.useCallback)(
+                        // for PulseSync: BEGIN ignore delayed play-cell rendering for a destroyed Track
                         (e) =>
-                            (0, i.jsx)(u.q, {
-                                hasContentRestrictionModalAccess: a.isAvailable && a.isRestrictedByContentSettings,
-                                isAvailable: a.isAvailableForInteraction,
-                                isDisliked: a.isDisliked,
-                                coverUri: a.coverUri,
-                                title: a.title,
-                                className: h().playButtonCell,
-                                ignoreDislikedStyles: x,
-                                radius: 'xs',
-                                ...e,
-                            }),
+                            pulseSyncIsTrackAlive(a)
+                                ? (0, i.jsx)(u.q, {
+                                    hasContentRestrictionModalAccess: a.isAvailable && a.isRestrictedByContentSettings,
+                                    isAvailable: a.isAvailableForInteraction,
+                                    isDisliked: a.isDisliked,
+                                    coverUri: a.coverUri,
+                                    title: a.title,
+                                    className: h().playButtonCell,
+                                    ignoreDislikedStyles: x,
+                                    radius: 'xs',
+                                    ...e,
+                                })
+                                : null,
+                        // for PulseSync: END ignore delayed play-cell rendering for a destroyed Track
                         [x, a.coverUri, a.isAvailable, a.isRestrictedByContentSettings, a.isAvailableForInteraction, a.isDisliked, a.title],
                     );
                 return (0, i.jsx)(y.C, {
@@ -245,6 +251,8 @@
                     'data-test-id': n.Kq.track.TRACK_PLAYLIST,
                 });
             });
+            const v = (0, r.PA)((props) => (pulseSyncIsTrackAlive(props.track) ? (0, i.jsx)(pulseSyncLiveTrackRow, { ...props }) : null));
+            // for PulseSync: END keep destroyed Track nodes out of hook-bearing rows
         },
         11940: (e, t, a) => {
             'use strict';

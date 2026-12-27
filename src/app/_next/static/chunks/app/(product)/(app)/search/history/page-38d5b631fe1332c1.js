@@ -2895,6 +2895,9 @@
         },
         73805: (e, t, i) => {
             'use strict';
+            // for PulseSync: BEGIN liveness check for delayed track control actions
+            const pulseSyncIsLiveControlTrack = (track) => !!track && (!track.$treenode || i(40753)._n(track));
+            // for PulseSync: END liveness check for delayed track control actions
             i.d(t, { Q: () => R });
             var a = i(88800),
                 n = i(65724),
@@ -3010,13 +3013,20 @@
                         et = F.hasPlus,
                         ei = !r.isRemoved && r.isAvailableForInteraction && !U,
                         ea = (0, c.c)(async () => {
-                            ($ || r.isLiked || (H(!0), null == K || K()), await q(), null == E || E(r.isLiked));
+                            // for PulseSync: BEGIN avoid late like updates on a destroyed Track
+                            if (!pulseSyncIsLiveControlTrack(r)) return;
+                            ($ || r.isLiked || (H(!0), null == K || K()));
+                            await q();
+                            if (pulseSyncIsLiveControlTrack(r)) E?.(r.isLiked);
+                            // for PulseSync: END avoid late like updates on a destroyed Track
                         }),
                         en = (0, c.c)((e) => {
                             e.stopPropagation();
                         }),
                         er = (0, c.c)((e) => {
-                            if ((e.stopPropagation(), X())) return void e.preventDefault();
+                            // for PulseSync: BEGIN ignore trailer clicks after the Track is destroyed
+                            if ((e.stopPropagation(), !pulseSyncIsLiveControlTrack(r) || X())) return void e.preventDefault();
+                            // for PulseSync: END ignore trailer clicks after the Track is destroyed
                             (V.openTrackTrailer(r.id), ee(l.DomainObjectType.Track, r.id));
                         }),
                         es = (0, s.useMemo)(() => {

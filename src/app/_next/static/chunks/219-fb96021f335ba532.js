@@ -765,7 +765,9 @@
                                 return (0, c.M)(e).settings.isContentRestrictionActive;
                             },
                             get isAvailableForInteraction() {
-                                return e.isAvailable && !t.isRestrictedByContentSettings;
+                                // for PulseSync: BEGIN do not evaluate availability on a destroyed Track
+                                return (0, r._n)(e) && e.isAvailable && !t.isRestrictedByContentSettings;
+                                // for PulseSync: END do not evaluate availability on a destroyed Track
                             },
                             get artistsNames() {
                                 return (0, g.j)(e.artists);

@@ -730,6 +730,9 @@
         },
         56712: (t, e, i) => {
             'use strict';
+            // for PulseSync: BEGIN liveness check for delayed native track actions
+            const pulseSyncIsLiveTrackNode = (track) => !!track && (!track.$treenode || i(40753)._n(track));
+            // for PulseSync: END liveness check for delayed native track actions
             i.d(e, { C: () => T });
             var a = i(88800),
                 s = i(65724),
@@ -812,12 +815,18 @@
                     J = r.isAvailable && V && !q && !I,
                     Q = (0, y.w)({ track: r, callback: f, isCurrent: S }),
                     Z = (0, d.c)(() => {
+                        // for PulseSync: BEGIN do not open a destroyed track
+                        if (!pulseSyncIsLiveTrackNode(r)) return;
                         w.open({ trackId: r.id, albumId: r.albumId });
+                        // for PulseSync: END do not open a destroyed track
                     }),
                     tt = (0, y.w)({ track: r, callback: Z }),
                     { sendPlaySearchFeedback: te } = (0, p.z)(),
                     [ti, ta] = (0, n.useState)(!1),
                     ts = (0, d.c)(() => {
+                        // for PulseSync: BEGIN reject actions on a destroyed Track
+                        if (!pulseSyncIsLiveTrackNode(r)) return;
+                        // for PulseSync: END reject actions on a destroyed Track
                         if (!$()) {
                             if (X) return void D();
                             if (J) return void W.open();
@@ -825,10 +834,16 @@
                         }
                     }),
                     tr = (0, d.c)(() => {
+                        // for PulseSync: BEGIN reject actions on a destroyed Track
+                        if (!pulseSyncIsLiveTrackNode(r)) return;
+                        // for PulseSync: END reject actions on a destroyed Track
                         if (E) return void L();
                         ts();
                     }),
                     tn = (0, d.c)((t) => {
+                        // for PulseSync: BEGIN reject actions on a destroyed Track
+                        if (!pulseSyncIsLiveTrackNode(r)) return;
+                        // for PulseSync: END reject actions on a destroyed Track
                         if (!r.isAvailable && !r.hasModalAccess) {
                             (R && r.isAvailableOnlyForPlus && D(), V && r.isAvailableOnlyForPlus && W.open());
                             return;
@@ -1015,6 +1030,9 @@
         },
         73805: (t, e, i) => {
             'use strict';
+            // for PulseSync: BEGIN liveness check for delayed track control actions
+            const pulseSyncIsLiveControlTrack = (track) => !!track && (!track.$treenode || i(40753)._n(track));
+            // for PulseSync: END liveness check for delayed track control actions
             i.d(e, { Q: () => O });
             var a = i(88800),
                 s = i(65724),
@@ -1130,13 +1148,20 @@
                         te = K.hasPlus,
                         ti = !r.isRemoved && r.isAvailableForInteraction && !F,
                         ta = (0, c.c)(async () => {
-                            ($ || r.isLiked || (U(!0), null == z || z()), await V(), null == L || L(r.isLiked));
+                            // for PulseSync: BEGIN avoid late like updates on a destroyed Track
+                            if (!pulseSyncIsLiveControlTrack(r)) return;
+                            ($ || r.isLiked || (U(!0), null == z || z()));
+                            await V();
+                            if (pulseSyncIsLiveControlTrack(r)) L?.(r.isLiked);
+                            // for PulseSync: END avoid late like updates on a destroyed Track
                         }),
                         ts = (0, c.c)((t) => {
                             t.stopPropagation();
                         }),
                         tr = (0, c.c)((t) => {
-                            if ((t.stopPropagation(), X())) return void t.preventDefault();
+                            // for PulseSync: BEGIN ignore trailer clicks after the Track is destroyed
+                            if ((t.stopPropagation(), !pulseSyncIsLiveControlTrack(r) || X())) return void t.preventDefault();
+                            // for PulseSync: END ignore trailer clicks after the Track is destroyed
                             (W.openTrackTrailer(r.id), tt(o.DomainObjectType.Track, r.id));
                         }),
                         tn = (0, n.useMemo)(() => {

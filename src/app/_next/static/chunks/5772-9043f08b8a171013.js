@@ -334,7 +334,9 @@
                 h = i(56712),
                 v = i(26243),
                 C = i.n(v);
-            let x = (0, r.PA)((e) => {
+            // for PulseSync: BEGIN keep destroyed Track nodes out of hook-bearing rows
+            const pulseSyncIsTrackAlive = (track) => !!track && (!track.$treenode || i(40753)._n(track));
+            let pulseSyncLiveTrackRow = (0, r.PA)((e) => {
                 var t;
                 let {
                         track: i,
@@ -358,18 +360,22 @@
                     } = (0, d.g)(),
                     R = (0, n.X)(i.trackSource, { isMobile: k }),
                     E = (0, l.useCallback)(
+                        // for PulseSync: BEGIN ignore delayed play-cell rendering for a destroyed Track
                         (e) =>
-                            (0, a.jsx)(m.q, {
-                                hasContentRestrictionModalAccess: i.isAvailable && i.isRestrictedByContentSettings,
-                                isAvailable: i.isAvailableForInteraction,
-                                isDisliked: i.isDisliked,
-                                coverUri: i.coverUri,
-                                title: i.title,
-                                className: C().playButtonCell,
-                                ignoreDislikedStyles: j,
-                                radius: 'xs',
-                                ...e,
-                            }),
+                            pulseSyncIsTrackAlive(i)
+                                ? (0, a.jsx)(m.q, {
+                                    hasContentRestrictionModalAccess: i.isAvailable && i.isRestrictedByContentSettings,
+                                    isAvailable: i.isAvailableForInteraction,
+                                    isDisliked: i.isDisliked,
+                                    coverUri: i.coverUri,
+                                    title: i.title,
+                                    className: C().playButtonCell,
+                                    ignoreDislikedStyles: j,
+                                    radius: 'xs',
+                                    ...e,
+                                })
+                                : null,
+                        // for PulseSync: END ignore delayed play-cell rendering for a destroyed Track
                         [j, i.coverUri, i.isAvailable, i.isRestrictedByContentSettings, i.isAvailableForInteraction, i.isDisliked, i.title],
                     );
                 return (0, a.jsx)(h.C, {
@@ -394,6 +400,8 @@
                     'data-test-id': o.Kq.track.TRACK_PLAYLIST,
                 });
             });
+            const x = (0, r.PA)((props) => (pulseSyncIsTrackAlive(props.track) ? (0, a.jsx)(pulseSyncLiveTrackRow, { ...props }) : null));
+            // for PulseSync: END keep destroyed Track nodes out of hook-bearing rows
         },
         11510: (e, t, i) => {
             'use strict';
@@ -510,7 +518,9 @@
                 v = i(10732),
                 C = i.n(v),
                 x = i(20451);
-            let A = (0, r.PA)((e) => {
+            // for PulseSync: BEGIN protect nested landing block observers and delayed actions from destroyed models
+            const pulseSyncIsLiveBlock = (node) => !!node && (!node.$treenode || i(40753)._n(node));
+            let pulseSyncLiveLandingBlock = (0, r.PA)((e) => {
                     let { landing: t, block: i, isIntersecting: r, forwardRef: n, onLoad: m, className: v, containerClassName: A, ...b } = e,
                         {
                             isNeededToLoad: j,
@@ -533,14 +543,20 @@
                     let { settings: O, experiments: D } = (0, _.g)(),
                         M = !D.checkExperiment(u.z.WebNextVirtualSkeleton, 'on') && O.browserInfo && !O.browserInfo.isSafari;
                     (0, l.useEffect)(() => {
-                        (r || !y) && j && (0, h.v)(k) && t.getBlock(i);
+                        if (pulseSyncIsLiveBlock(i) && pulseSyncIsLiveBlock(t) && pulseSyncIsLiveBlock(k) && (r || !y) && j && (0, h.v)(k)) t.getBlock(i);
                     }, [i, r, j, y, t, k]);
                     let B = (0, c.c)(() => {
-                        t.getBlock(i);
+                        if (pulseSyncIsLiveBlock(i) && pulseSyncIsLiveBlock(t)) t.getBlock(i);
                     });
                     (0, l.useEffect)(() => {
-                        (N || I) && (null == m || m());
-                    }, [N, I, m]);
+                        if (pulseSyncIsLiveBlock(i) && pulseSyncIsLiveBlock(t) && (N || I)) m?.();
+                    }, [N, I, m, i, t]);
+                    const pulseSyncSetNeeded = (0, l.useCallback)((...args) => {
+                        if (pulseSyncIsLiveBlock(i)) return w(...args);
+                    }, [i, w]);
+                    const pulseSyncSetOutdated = (0, l.useCallback)((...args) => {
+                        if (pulseSyncIsLiveBlock(i)) return E(...args);
+                    }, [i, E]);
                     let V = (0, d.L)(() => {
                         if (((e) => !!(e && 'object' == typeof e && 'current' in e))(n)) {
                             var e;
@@ -552,8 +568,8 @@
                         ? (0, a.jsx)(
                               P,
                               {
-                                  setIsNeededToLoad: w,
-                                  setOutdated: E,
+                                  setIsNeededToLoad: pulseSyncSetNeeded,
+                                  setOutdated: pulseSyncSetOutdated,
                                   isLoaded: N,
                                   isLoading: T,
                                   isShimmerVisible: f,
@@ -577,8 +593,10 @@
                           )
                         : null;
                 }),
+                A = (0, r.PA)((props) => (pulseSyncIsLiveBlock(props.block) && pulseSyncIsLiveBlock(props.landing) ? (0, a.jsx)(pulseSyncLiveLandingBlock, { ...props }) : null)),
                 b = (0, r.PA)((e) => {
                     let { ...t } = e;
+                    if (!pulseSyncIsLiveBlock(t.block) || !pulseSyncIsLiveBlock(t.landing)) return null;
                     return (0, a.jsx)(n.F, {
                         blockId: t.block.id,
                         blockType: t.block.type,
@@ -589,6 +607,7 @@
                         children: (0, a.jsx)(A, { ...t }),
                     });
                 });
+            // for PulseSync: END protect nested landing block observers and delayed actions from destroyed models
         },
         14912: (e, t, i) => {
             'use strict';
@@ -1312,6 +1331,9 @@
                 eS = i(93015),
                 ey = i(65403),
                 eg = i.n(ey);
+            // for PulseSync: BEGIN observe liveness of artist landing data before reading nested tracks
+            const pulseSyncIsLiveArtistData = (node) => !!node && (!node.$treenode || i(40753)._n(node));
+            // for PulseSync: END observe liveness of artist landing data before reading nested tracks
             let eL = (0, c.PA)((e) => {
                     let {
                             forwardRef: t,
@@ -1331,6 +1353,9 @@
                             return null != (e = t.id) ? e : i.leadArtistId;
                         })(),
                         { from: C, utmLink: x } = (0, I.f)({ contextType: v.K.Artist, contextId: h });
+                    // for PulseSync: BEGIN do not render a destroyed artist block after its hooks have run
+                    if (!pulseSyncIsLiveArtistData(c) || (d && !pulseSyncIsLiveArtistData(d))) return null;
+                    // for PulseSync: END do not render a destroyed artist block after its hooks have run
                     return null === h
                         ? null
                         : (0, s.jsx)(ef.$, {
@@ -1353,6 +1378,9 @@
                                   null == d
                                       ? void 0
                                       : d.items.map((e, t) => {
+                                            // for PulseSync: BEGIN skip destroyed Track nodes without renumbering queue indices
+                                            if (!pulseSyncIsLiveArtistData(e)) return null;
+                                            // for PulseSync: END skip destroyed Track nodes without renumbering queue indices
                                             var i;
                                             let { objectPosX: a, objectPosY: r } = (0, e_.$)({ index: t, count: d.items.length });
                                             return (0, s.jsx)(
@@ -6923,20 +6951,22 @@
                 y = i(31266),
                 g = i(86535),
                 L = i(52676);
+            // for PulseSync: BEGIN guard nested landing block entry points against dead MST nodes
+            const pulseSyncIsLiveLandingModel = (node) => !!node && (!node.$treenode || i(40753)._n(node));
             let k = (0, r.PA)((e) => {
                     let { block: t, forwardRef: i, onLoad: s, ...r } = e;
-                    if (
-                        ((0, l.useEffect)(() => {
-                            null == s || s();
-                        }, [t.isVisible, s]),
-                        !(0, f.Q)(t) || !t.isVisible)
-                    )
-                        return null;
+                    const alive = pulseSyncIsLiveLandingModel(t);
+                    const visible = alive && t.isVisible;
+                    (0, l.useEffect)(() => {
+                        if (pulseSyncIsLiveLandingModel(t)) s?.();
+                    }, [visible, s]);
+                    if (!alive || !(0, f.Q)(t) || !visible) return null;
                     let o = L.Y[t.type];
                     return (0, a.jsx)(o, { data: t.data, ref: i, 'data-intersection-property-id': t.id, ...r });
                 }),
                 R = (0, r.PA)((e) => {
                     let { ...t } = e;
+                    if (!pulseSyncIsLiveLandingModel(t.block) || !pulseSyncIsLiveLandingModel(t.landing)) return null;
                     return (0, a.jsx)(y.F, {
                         blockId: t.block.id,
                         blockType: t.block.type,
@@ -6947,7 +6977,11 @@
                         children: (0, a.jsx)(k, { ...t }),
                     });
                 }),
-                E = (0, r.PA)((e) => ((0, f.Q)(e.block) ? (0, a.jsx)(R, { ...e }) : (0, a.jsx)(S.Z, { ...e })));
+                E = (0, r.PA)((e) => {
+                    if (!pulseSyncIsLiveLandingModel(e.block) || !pulseSyncIsLiveLandingModel(e.landing)) return null;
+                    return (0, f.Q)(e.block) ? (0, a.jsx)(R, { ...e }) : (0, a.jsx)(S.Z, { ...e });
+                });
+            // for PulseSync: END guard nested landing block entry points against dead MST nodes
             var w = i(53736),
                 P = i.n(w),
                 O = i(40753),
@@ -6959,19 +6993,28 @@
                         { notify: s, dismiss: r } = (0, M.l)(),
                         o = (0, l.useRef)(void 0),
                         n = (0, d.c)(() => {
+                            // for PulseSync: BEGIN ignore reload actions that belong to a destroyed landing tab
+                            if (!pulseSyncIsLiveLandingModel(i) || !pulseSyncIsLiveLandingModel(t)) return;
                             (i.blocks.forEach((e) => {
-                                e.isRejected && (0, I.v)(e.meta) && t.getBlock(e);
+                                pulseSyncIsLiveLandingModel(e) && e.isRejected && (0, I.v)(e.meta) && t.getBlock(e);
                             }),
                                 r({ notificationId: o.current }),
                                 i.setShouldReloadNotification(!1));
+                            // for PulseSync: END ignore reload actions that belong to a destroyed landing tab
                         });
+                    // for PulseSync: BEGIN cancel stale landing notification before the tab is destroyed
+                    const pulseSyncTabAlive = pulseSyncIsLiveLandingModel(i) && pulseSyncIsLiveLandingModel(t),
+                        pulseSyncHasErrors = pulseSyncTabAlive && i.hasErrorBlocks,
+                        pulseSyncReloadShown = pulseSyncTabAlive && i.shouldReloadNotification;
                     ((0, l.useEffect)(() => {
-                        i.hasErrorBlocks &&
-                            !i.shouldReloadNotification &&
-                            setTimeout(() => {
-                                ((o.current = s((0, a.jsx)(B.L, { reloadBlocks: n }), { containerId: D.u.ERROR, autoClose: !1 })), i.setShouldReloadNotification(!0));
-                            });
-                    }, [s, n, i.hasErrorBlocks, i.shouldReloadNotification, i]),
+                        if (!pulseSyncHasErrors || pulseSyncReloadShown || !pulseSyncIsLiveLandingModel(i) || !pulseSyncIsLiveLandingModel(t)) return;
+                        const timer = setTimeout(() => {
+                            if (!pulseSyncIsLiveLandingModel(i) || !pulseSyncIsLiveLandingModel(t)) return;
+                            ((o.current = s((0, a.jsx)(B.L, { reloadBlocks: n }), { containerId: D.u.ERROR, autoClose: !1 })), i.setShouldReloadNotification(!0));
+                        });
+                        return () => clearTimeout(timer);
+                    }, [s, n, pulseSyncHasErrors, pulseSyncReloadShown, i, t]),
+                        // for PulseSync: END cancel stale landing notification before the tab is destroyed
                         (0, l.useEffect)(
                             () => () => {
                                 (r(), (0, O._n)(i) && i.setShouldReloadNotification(!1));
@@ -6979,7 +7022,8 @@
                             [r, i],
                         ));
                 },
-                U = (0, r.PA)((e) => {
+                // for PulseSync: BEGIN isolate hook-bearing landing tabs from a detached and destroyed model
+                pulseSyncLiveLandingTab = (0, r.PA)((e) => {
                     var t;
                     let { landing: i, tab: s, tabIndex: r } = e,
                         o = (0, l.useMemo)(() => s.blocks.map(() => (0, l.createRef)()), [s.blocks]),
@@ -6993,20 +7037,24 @@
                             children: (0, a.jsx)('div', {
                                 className: P().root,
                                 children: s.blocks.map((e, t) => {
+                                    if (!pulseSyncIsLiveLandingModel(e)) return null;
                                     let { isIntersecting: s } = c[e.id] || {};
                                     return (0, a.jsx)(E, { landing: i, block: e, blockIndex: t, isIntersecting: s, forwardRef: o[t] }, e.id);
                                 }),
                             }),
                         })
                     );
-                });
+                }),
+                U = (0, r.PA)((props) => (pulseSyncIsLiveLandingModel(props.tab) && pulseSyncIsLiveLandingModel(props.landing) ? (0, a.jsx)(pulseSyncLiveLandingTab, { ...props }) : null));
+            // for PulseSync: END isolate hook-bearing landing tabs from a detached and destroyed model
             var W = i(14088),
                 z = i(88542),
                 K = i(10270),
                 Y = i(76106),
                 F = i(21971),
                 H = i.n(F);
-            let $ = (0, r.PA)((e) => {
+            // for PulseSync: BEGIN guard virtualized landing items while their old tab is being removed
+            let pulseSyncLiveVirtualBlock = (0, r.PA)((e) => {
                     var t;
                     let { virtualItem: i, measureElement: s, isScrolling: r, style: o, block: n, ...c } = e,
                         [d, _] = (0, z.d)(),
@@ -7024,7 +7072,8 @@
                         })
                     );
                 }),
-                G = (0, r.PA)((e) => {
+                $ = (0, r.PA)((props) => (pulseSyncIsLiveLandingModel(props.block) && pulseSyncIsLiveLandingModel(props.landing) ? (0, a.jsx)(pulseSyncLiveVirtualBlock, { ...props }) : null)),
+                pulseSyncLiveVirtualTab = (0, r.PA)((e) => {
                     var t, i;
                     let { landing: s, tab: r, tabIndex: c } = e,
                         m = (0, o.useSearchParams)(),
@@ -7035,8 +7084,10 @@
                         v = (0, l.useRef)(!0),
                         [x, A] = (0, l.useState)(() => Array.from({ length: r.blocks.length }, (e, t) => t)),
                         b = (0, d.c)(() => {
+                            if (!pulseSyncIsLiveLandingModel(r)) return;
                             let e = [];
                             (r.blocks.forEach((t, i) => {
+                                if (!pulseSyncIsLiveLandingModel(t)) return;
                                 var a;
                                 let s = (null == (a = t.meta) ? void 0 : a.showPolicy) === W.E.LOAD_AND_SHOW && t.isNeededToLoad;
                                 (t.isVisible || s) && e.push(i);
@@ -7045,20 +7096,22 @@
                         }),
                         j = (0, l.useCallback)(
                             (e) => {
-                                var t, i;
-                                let a = x[e];
-                                return void 0 === a ? e : null != (i = null == (t = r.blocks[a]) ? void 0 : t.id) ? i : e;
+                                if (!pulseSyncIsLiveLandingModel(r)) return e;
+                                const index = x[e];
+                                const block = index === undefined ? undefined : r.blocks[index];
+                                return pulseSyncIsLiveLandingModel(block) ? (block.id ?? e) : e;
                             },
-                            [x, r.blocks],
+                            [x, r, r.blocks],
                         ),
                         { virtualizer: T } = (0, K.r)({
                             count: null != (i = x.length) ? i : 0,
                             gap: _ ? 16 : 24,
                             getEstimateSize: (e) => {
+                                if (!pulseSyncIsLiveLandingModel(r)) return 0;
                                 let t = x[e];
                                 if (void 0 === t) return 300;
                                 let i = r.blocks[t];
-                                return (null == i ? void 0 : i.isVisible) ? Y.X[i.type] : 0;
+                                return pulseSyncIsLiveLandingModel(i) && i.isVisible ? Y.X[i.type] : 0;
                             },
                             getItemKey: j,
                             containerRef: u,
@@ -7066,9 +7119,9 @@
                         });
                     (0, l.useEffect)(() => {
                         var e;
-                        if (!v.current) return;
+                        if (!v.current || !pulseSyncIsLiveLandingModel(r)) return;
                         let t = m.get(C.K.BLOCK),
-                            i = r.blocks.findIndex((e) => e.id === t);
+                            i = r.blocks.findIndex((e) => pulseSyncIsLiveLandingModel(e) && e.id === t);
                         if (!x.includes(i)) return;
                         let a = null == (e = T.getOffsetForIndex(i, 'center')) ? void 0 : e[0];
                         (T.scrollToIndex(i, { align: 'center', behavior: 'auto' }),
@@ -7089,7 +7142,7 @@
                                 children: I.map((e) => {
                                     let t = x[e.index],
                                         i = r.blocks[Number(t)];
-                                    return i
+                                    return pulseSyncIsLiveLandingModel(i)
                                         ? (0, a.jsx)(
                                               $,
                                               {
@@ -7110,6 +7163,8 @@
                         })
                     );
                 }),
+                G = (0, r.PA)((props) => (pulseSyncIsLiveLandingModel(props.tab) && pulseSyncIsLiveLandingModel(props.landing) ? (0, a.jsx)(pulseSyncLiveVirtualTab, { ...props }) : null)),
+                // for PulseSync: END guard virtualized landing items while their old tab is being removed
                 X = (0, r.PA)((e) => {
                     var t, i, r;
                     let {
@@ -8913,24 +8968,31 @@
                 m = i(14814),
                 _ = i(9955),
                 u = i.n(_);
+            // for PulseSync: BEGIN stop nested artist sections from rendering destroyed landing models
+            const pulseSyncIsLiveArtistBlock = (node) => !!node && (!node.$treenode || i(40753)._n(node));
             let p = (0, l.PA)((e) => {
-                    let { forwardRef: t, data: i, ...a } = e,
-                        l = (0, d.L)(() => {
-                            if (null == i ? void 0 : i.release)
-                                return (0, s.jsx)(m.Z, { ...a, className: u().release, containerClassName: u().releaseCard, block: i.release });
+                    let { forwardRef: t, data: i, ...a } = e;
+                    if (i && !pulseSyncIsLiveArtistBlock(i)) return null;
+                    let l = (0, d.L)(() => {
+                            const block = i?.release;
+                            if (pulseSyncIsLiveArtistBlock(block))
+                                return (0, s.jsx)(m.Z, { ...a, className: u().release, containerClassName: u().releaseCard, block });
                         }),
                         o = (0, d.L)(() => {
-                            if (null == i ? void 0 : i.upcomingRelese)
-                                return (0, s.jsx)(m.Z, { ...a, className: u().release, containerClassName: u().releaseCard, block: i.upcomingRelese });
+                            const block = i?.upcomingRelese;
+                            if (pulseSyncIsLiveArtistBlock(block))
+                                return (0, s.jsx)(m.Z, { ...a, className: u().release, containerClassName: u().releaseCard, block });
                         }),
                         _ = (0, d.L)(() => {
-                            if (null == i ? void 0 : i.popularTracks)
+                            const block = i?.popularTracks;
+                            if (pulseSyncIsLiveArtistBlock(block))
                                 return (0, s.jsx)(m.Z, {
                                     ...a,
                                     className: (0, r.$)(u().popularTracks, { [u().popularTracks_withReleaseBlock]: !!(null != o ? o : l) }),
-                                    block: i.popularTracks,
+                                    block,
                                 });
                         });
+                    // for PulseSync: END stop nested artist sections from rendering destroyed landing models
                     return (0, s.jsx)('section', {
                         ref: t,
                         className: u().root,

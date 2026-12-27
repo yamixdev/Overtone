@@ -291,10 +291,10 @@
                 const sliderRef = (0, r.useRef)(null);
                 (0, c.useVisualPlaybackProgress)(visualProgressRef, {
                     position: R,
-                    duration: M,
+                    duration: L,
                     state: V?.playerState,
                     trackId: P.entityMeta?.idWithContext ?? P.entityMeta?.id,
-                    scrubbing: k,
+                    scrubbing: j,
                     blocked: A || W.isAdvertShown,
                     enabled: C,
                     slider: sliderRef,
@@ -3233,7 +3233,9 @@
                 let { className: t, children: a } = e,
                     i = (0, v.usePathname)(),
                     { formatMessage: n } = (0, C.A)(),
-                    { setContentRef: r, setContentRootRef: s, setSideBannerRef: o, paywallRef: l, contentScrollRef: d } = (0, R.g)(),
+                    // for PulseSync: BEGIN access the active page for route transitions
+                    { contentRef: pulseSyncPage, setContentRef: r, setContentRootRef: s, setSideBannerRef: o, paywallRef: l, contentScrollRef: d } = (0, R.g)(),
+                    // for PulseSync: END access the active page for route transitions
                     c = (0, eo.U)(),
                     {
                         experiments: u,
@@ -3339,6 +3341,19 @@
                                 children: (0, m.jsx)(ec, { isAsync: !1, onError: w, productionBlockId: y, testBlockId: y, className: eh().adBanner }),
                             });
                     });
+                // for PulseSync: BEGIN fade in the page on navigation without animating the player
+                const pulseSyncPreviousPath = (0, g.useRef)(i);
+                (0, g.useLayoutEffect)(() => {
+                    const previous = pulseSyncPreviousPath.current;
+                    pulseSyncPreviousPath.current = i;
+                    if (!previous || !i || previous === i || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                    const transition = pulseSyncPage?.animate?.([{ opacity: 0.82 }, { opacity: 1 }], {
+                        duration: 160,
+                        easing: 'ease-out',
+                    });
+                    return () => transition?.cancel();
+                }, [i, pulseSyncPage]);
+                // for PulseSync: END fade in the page on navigation without animating the player
                 return (0, m.jsxs)('div', {
                     className: (0, p.$)(eh().root, t, { [eh().root_newVibe]: N }),
                     ref: s,

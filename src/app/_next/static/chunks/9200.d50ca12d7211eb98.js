@@ -148,6 +148,17 @@
                 }
                 setProgress(e) {
                     let t = e >= this.audioElement.duration ? this.audioElement.duration - 0.01 : e;
+                    // for PulseSync: BEGIN avoid redundant seeks and small gaps before the first buffered frame
+                    const audio = this.audioElement;
+                    if (t === 0 && !audio.paused && !audio.ended) {
+                        const ranges = audio.buffered;
+                        if (ranges.length) {
+                            const start = ranges.start(0);
+                            if (start > 0 && start <= 0.04 && ranges.end(0) - start >= 0.25) t = start;
+                        }
+                    }
+                    if (audio.seeking && audio.currentTime === t) return Promise.resolve(t);
+                    // for PulseSync: END avoid redundant seeks and small gaps before the first buffered frame
                     return ((this.audioElement.currentTime = t), Promise.resolve(this.audioElement.currentTime));
                 }
                 setVolume(e) {

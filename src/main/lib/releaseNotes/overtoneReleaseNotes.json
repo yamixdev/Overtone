@@ -1,5 +1,31 @@
 [
     {
+        "version": "1.8.0",
+        "date": "2026-12-28",
+        "paragraphs": [
+            "В этом обновлении занялись памятью и стабильностью клиента. Основа по-прежнему Яндекс Музыка 5.133.2; её собственные изменения можно посмотреть на отдельной вкладке.",
+            "Иконки интерфейса теперь используют один общий набор вместо множества копий. Исправили удержание компонентов после ухода со страницы и ограничили кэш информации об исполнителях. Это должно уменьшить накопление памяти при долгом использовании клиента.",
+            "Если свернуть окно или закрыть его в трей, «Моя волна» перестаёт рисоваться, а через несколько секунд освобождает ресурсы анимации. При возвращении она снова подхватывает текущий трек. Исправили полосу воспроизведения в «Моей волне» и в раскрытом плеере.",
+            "Улучшили предзагрузку соседних треков: отменённые операции больше не должны удерживать ненужные данные или освобождать источник, который уже используется плеером. Исправили повторные перемотки и отображение параметров FLAC после предзагрузки и перезапуска окна.",
+            "Доработали WASAPI: при короткой очереди аудио перемотка не требует лишнего перезапуска устройства, а при завершении аудиосессии освобождаются её буферы. Качество звука и настройки воспроизведения не снижены.",
+            "У превью на панели задач Windows ограничили объём кэша обложек и готовых изображений. При отключении превью или закрытии окна кэш очищается; оформление и анимации сохранены.",
+            "Исправили сохранение глобальных горячих клавиш и отдельные действия включения и выключения перемешивания. Last.fm отличает повтор трека от перемотки и игнорирует запоздалые обновления воспроизведения и лайков, в том числе при передаче через Ynison.",
+            "При переносе хранилища сеанса теперь перемещаются только данные Chromium, а настройки приложения и другие файлы остаются на месте. Уточнили состояния загрузки и недоступности настроек, улучшили обработку запросов и подписок дополнений.",
+            "Добавили диагностику памяти по запросу, чтобы было проще проверить, как клиент ведёт себя после длительной работы. Автоматический сбор в фоне не включён."
+        ],
+        "paragraphsEn": [
+            "This update focuses on memory usage and client stability. The base is still Yandex Music 5.133.2; its own release notes are available in a separate tab.",
+            "Interface icons now share one common set instead of keeping many copies. Fixed components being retained after leaving a page and limited the artist information cache. These changes are intended to reduce memory buildup during long sessions.",
+            "When you minimize the window or close it to the tray, My Vibe stops rendering and releases its animation resources after a few seconds. On return, it picks up the current track again. Fixed playback progress in My Vibe and the expanded player.",
+            "Improved preloading for adjacent tracks: cancelled operations should no longer retain unnecessary data or release a source already used by the player. Fixed redundant seeks and FLAC format details after preloading and renderer reloads.",
+            "Improved WASAPI: seeking with a short audio queue avoids unnecessary device restarts, and closing an audio session releases its buffers. Audio quality and playback settings have not been reduced.",
+            "Limited the Windows taskbar preview cache for covers and rendered images. Disabling previews or closing the window clears the cache; the existing appearance and animations are preserved.",
+            "Fixed saving global shortcuts and the separate enable and disable shuffle actions. Last.fm distinguishes replaying a track from seeking and ignores late playback and like updates, including during Ynison handoffs.",
+            "Moving session storage now moves only Chromium data, leaving application settings and unrelated files in place. Refined loading and unavailable states in settings and improved addon request and subscription handling.",
+            "Added on-demand memory diagnostics to make long-running client sessions easier to investigate. No background collection is enabled."
+        ]
+    },
+    {
         "version": "1.7.0",
         "date": "2026-12-25",
         "paragraphs": [

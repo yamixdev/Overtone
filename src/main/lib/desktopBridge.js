@@ -71,7 +71,7 @@ const createMusicDesktopBridge = (runtime) => ({
             const [renderer, resources, main] = await Promise.all([
                 getProcessMemorySnapshot(),
                 readMetric(() => electron.webFrame.getResourceUsage()),
-                electron.ipcRenderer.invoke(IpcChannel.MEMORY_DIAGNOSTICS),
+                readMetric(() => electron.ipcRenderer.invoke(IpcChannel.MEMORY_DIAGNOSTICS)),
             ]);
             return { renderer, rendererResourceUsageBytes: resources, main };
         },

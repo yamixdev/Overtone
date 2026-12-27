@@ -9,13 +9,15 @@ export function pulseSyncYaspWorkerBootstrap(
 ) {
     const worker = self as any;
     const messageMarker = '__pulseSyncNativeAudio';
-    const mode = tapMode === 'stream' ? 'stream' : 'metadata';
+    let mode = tapMode === 'stream' ? 'stream' : 'metadata';
+    let modeRevision = 0;
+    const controlMarker = '__pulseSyncNativeAudioControl';
     const metadataProbeLimit = Number.isFinite(Number(probeLimit)) ? Number(probeLimit) : 8;
     const feederStates = new WeakMap<
         object,
-        { feederId: number; currentTrack: unknown; streamGeneration: number; probeCount: number }
+        { feederId: number; currentTrack: unknown; streamGeneration: number; probeCount: number; probeRevision: number }
     >();
-    const fallbackProbeState = { currentTrack: null as unknown, probeCount: 0 };
+    const fallbackProbeState = { currentTrack: null as unknown, probeCount: 0, probeRevision: 0 };
     const mediaSources = new WeakMap<object, { url: string }>();
     let nextFeederId = 1;
     let nextAppendSequence = 1;
@@ -37,16 +39,68 @@ export function pulseSyncYaspWorkerBootstrap(
             return undefined;
         }
     };
-    const copyChunk = (chunk: unknown) => {
+    const getChunkView = (chunk: unknown) => {
         if (chunk instanceof ArrayBuffer) {
-            return chunk.slice(0);
+            return new Uint8Array(chunk);
         }
 
         if (ArrayBuffer.isView(chunk)) {
-            return chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength);
+            return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
         }
 
         return null;
+    };
+    const copyMetadataProbe = (bytes: Uint8Array) => {
+        // Match the native format parser: it only enters these MP4 container boxes.
+        // Leave incomplete/non-MP4 input unchanged rather than guessing its format.
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        let offset = 0;
+        let probeEnd = 0;
+        let completeBoxes = 0;
+
+        while (offset + 8 <= bytes.byteLength) {
+            let size = view.getUint32(offset);
+            const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+            let headerSize = 8;
+
+            if (size === 1) {
+                if (offset + 16 > bytes.byteLength) {
+                    break;
+                }
+
+                const largeSize = view.getBigUint64(offset + 8);
+
+                if (largeSize > BigInt(Number.MAX_SAFE_INTEGER)) {
+                    break;
+                }
+
+                size = Number(largeSize);
+                headerSize = 16;
+            } else if (size === 0) {
+                size = bytes.byteLength - offset;
+            }
+
+            if (size < headerSize || offset + size > bytes.byteLength) {
+                break;
+            }
+
+            offset += size;
+            completeBoxes += 1;
+
+            if (['moov', 'trak', 'mdia', 'minf', 'stbl', 'stsd'].includes(type)) {
+                probeEnd = offset;
+            }
+        }
+
+        if (probeEnd > 0) {
+            return bytes.slice(0, probeEnd).buffer;
+        }
+
+        if (completeBoxes && offset === bytes.byteLength) {
+            return new ArrayBuffer(0);
+        }
+
+        return bytes.slice().buffer;
     };
     const getFeederIdentity = (feeder: any, currentTrack: unknown) => {
         if (!feeder || typeof feeder !== 'object') {
@@ -56,7 +110,13 @@ export function pulseSyncYaspWorkerBootstrap(
         let state = feederStates.get(feeder);
 
         if (!state) {
-            state = { feederId: nextFeederId++, currentTrack, streamGeneration: 1, probeCount: 0 };
+            state = {
+                feederId: nextFeederId++,
+                currentTrack,
+                streamGeneration: 1,
+                probeCount: 0,
+                probeRevision: modeRevision,
+            };
             feederStates.set(feeder, state);
         } else if (currentTrack == null && state.currentTrack != null) {
             state.currentTrack = null;
@@ -74,12 +134,21 @@ export function pulseSyncYaspWorkerBootstrap(
         return { feederId: state.feederId, streamGeneration: state.streamGeneration };
     };
     const shouldPostChunk = (feeder: unknown, currentTrack: unknown) => {
+        if (mode === 'off') {
+            return false;
+        }
+
         if (mode === 'stream') {
             return true;
         }
 
         const state = feeder && typeof feeder === 'object' ? feederStates.get(feeder) : undefined;
         const probe = state ?? fallbackProbeState;
+
+        if (probe.probeRevision !== modeRevision) {
+            probe.probeRevision = modeRevision;
+            probe.probeCount = 0;
+        }
 
         if (!state && probe.currentTrack !== currentTrack) {
             probe.currentTrack = currentTrack;
@@ -162,6 +231,26 @@ export function pulseSyncYaspWorkerBootstrap(
     const postMessage = (message: Record<string, unknown>) =>
         worker.postMessage({ [messageMarker]: true, sourceUrl, workerId, ...message });
 
+    worker.addEventListener(
+        'message',
+        (event: MessageEvent) => {
+            const data = event.data;
+
+            if (data?.[controlMarker] !== true || !['off', 'metadata', 'stream'].includes(data.mode)) {
+                return;
+            }
+
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+
+            if (mode !== data.mode) {
+                mode = data.mode;
+                modeRevision += 1;
+            }
+        },
+        true,
+    );
+
     worker.__pulseSyncYaspBindMediaSource = (feeder: object, source: { url: string }) => {
         mediaSources.set(feeder, source);
     };
@@ -184,12 +273,13 @@ export function pulseSyncYaspWorkerBootstrap(
                 return;
             }
 
-            const copiedChunk = copyChunk(chunk);
+            const chunkView = getChunkView(chunk);
 
-            if (!copiedChunk) {
+            if (!chunkView) {
                 return;
             }
 
+            const copiedChunk = mode === 'metadata' ? copyMetadataProbe(chunkView) : chunkView.slice().buffer;
             const mimeTypes = safeRead(() => feeder.timeline.getMimeTypes());
             const source = mediaSources.get(feeder);
             const mediaState = feeder?.mediaState ?? {};
@@ -224,6 +314,7 @@ export function pulseSyncYaspWorkerBootstrap(
                 playbackRate: normalizeNumber(mediaState.playbackRate),
                 mimeType: mimeTypes?.audio?.[0] ?? null,
                 byteLength: copiedChunk.byteLength,
+                inputByteLength: chunkView.byteLength,
             };
 
             worker.postMessage(

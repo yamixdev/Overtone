@@ -6,7 +6,7 @@ import {
 } from '../config';
 import { applyAddonSettingsSnapshot, applyAddonSettingsUpdate } from '../api/addonSettingsBridge';
 import { applyWasapiOutputState, syncWasapiCrossfadePolicy } from '../audio/wasapi';
-import { installYaspNativeAudioHooks } from '../audio/yasp';
+import { installYaspNativeAudioHooks, syncYaspTapMode } from '../audio/yasp';
 import { syncLocalAudioGainMute } from '../audio/webAudioGraph';
 import { cloneValue } from '../core/values';
 import { syncLocalPlaybackState } from '../features/playerMethods';
@@ -91,10 +91,10 @@ export function registerDesktopListeners(ensureApi: () => PulseSyncApi) {
             if (value === true) {
                 installYaspNativeAudioHooks();
                 syncLocalAudioGainMute();
-                console.info(
-                    '[PulseSync] YASP native audio stream tap enabled. Reload the current source if the YASP worker already exists.',
-                );
+                console.info('[PulseSync] YASP stream tap enabled; unpatched workers still require a source reload.');
             }
+
+            syncYaspTapMode(value === true);
 
             return;
         }

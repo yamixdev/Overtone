@@ -777,6 +777,8 @@ exports.getMemoryDiagnostics = () => {
     return {
         sourceConfigurationCount,
         chunkStatsCount: chunkStats.size,
+        receivedChunkBytes: Array.from(chunkStats.values()).reduce((sum, stat) => sum + stat.bytes, 0),
+        capturedInputBytes: Array.from(chunkStats.values()).reduce((sum, stat) => sum + (stat.inputBytes ?? stat.bytes), 0),
         initViewBytes,
         initBackingBytes: Array.from(initBuffers).reduce((sum, buffer) => sum + buffer.byteLength, 0),
         preloadedStreamCount: preloaded.length,
@@ -1984,6 +1986,8 @@ const receiveYaspChunk = (payload = {}, chunk) => {
 
     stat.chunks += 1;
     stat.bytes += chunkBuffer.byteLength;
+    const inputBytes = payload?.meta?.inputByteLength;
+    stat.inputBytes = (stat.inputBytes ?? 0) + (Number.isSafeInteger(inputBytes) && inputBytes >= chunkBuffer.byteLength ? inputBytes : chunkBuffer.byteLength);
     stat.lastChunkAt = now;
     const appendSequence = normalizeNumber(payload?.meta?.appendSequence);
     if (Number.isFinite(appendSequence)) {
@@ -2053,12 +2057,16 @@ const receiveYaspChunk = (payload = {}, chunk) => {
         if (!getYaspPreloadTarget(nextYaspAudioFormat)) {
             setLastYaspAudioFormat(nextYaspAudioFormat);
         }
-        feedWasapiExclusiveOutput(nextYaspAudioFormat, chunkBuffer, {
-            initChunk: stat.initChunk,
-            chunkMeta: payload.meta ?? null,
-            mp4ChunkInfo,
-            streamPosition,
-        });
+        // Metadata probes are not valid decoder input, even if the setting changes
+        // while their IPC messages are queued.
+        if (payload?.meta?.tapMode !== 'metadata') {
+            feedWasapiExclusiveOutput(nextYaspAudioFormat, chunkBuffer, {
+                initChunk: stat.initChunk,
+                chunkMeta: payload.meta ?? null,
+                mp4ChunkInfo,
+                streamPosition,
+            });
+        }
     }
 
     pruneYaspChunkStats(now);

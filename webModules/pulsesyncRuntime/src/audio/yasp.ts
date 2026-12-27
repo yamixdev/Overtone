@@ -7,6 +7,10 @@ const TAP_METADATA = 'metadata';
 const TAP_STREAM = 'stream';
 let workerCounter = 0;
 let currentSourceKey: string | null = null;
+const patchedWorkers = new Set<WeakRef<Worker>>();
+const patchedWorkerRegistry = new FinalizationRegistry<WeakRef<Worker>>((reference) =>
+    patchedWorkers.delete(reference),
+);
 
 function isChunkTapEnabled() {
     if (window.__PULSESYNC_NATIVE_AUDIO_CHUNK_TAP === true) {
@@ -26,12 +30,32 @@ function isChunkTapEnabled() {
     }
 }
 
-function getTapMode() {
-    if (isChunkTapEnabled()) {
+function getTapMode(chunkTapEnabled = isChunkTapEnabled()) {
+    if (chunkTapEnabled || window.__PULSESYNC_NATIVE_AUDIO_CHUNK_TAP === true) {
         return TAP_STREAM;
     }
 
     return window.__PULSESYNC_YASP_AUDIO_FORMAT_TAP === false ? TAP_OFF : TAP_METADATA;
+}
+
+export function syncYaspTapMode(chunkTapEnabled?: boolean) {
+    const mode = getTapMode(chunkTapEnabled);
+
+    for (const reference of patchedWorkers) {
+        const worker = reference.deref();
+
+        if (!worker) {
+            patchedWorkers.delete(reference);
+            patchedWorkerRegistry.unregister(reference);
+            continue;
+        }
+
+        try {
+            worker.postMessage({ __pulseSyncNativeAudioControl: true, mode });
+        } catch {
+            // A worker may have terminated between dereference and dispatch.
+        }
+    }
 }
 
 function isLikelyWorkerUrl(url: unknown) {
@@ -118,6 +142,11 @@ function installWorkerPatch() {
             const worker = new OriginalWorker(bootstrapUrl, options);
 
             worker.addEventListener('message', handleWorkerMessage, true);
+
+            const reference = new WeakRef(worker);
+
+            patchedWorkers.add(reference);
+            patchedWorkerRegistry.register(worker, reference, reference);
 
             return worker;
         } catch (error) {

@@ -196,7 +196,10 @@ export function pulseSyncYaspWorkerBootstrap(
                 tapStage,
                 appendSequence,
                 currentTrack: stream.currentTrack ?? null,
-                sourceIndex: (source && safeRead(() => new URL(source.url).searchParams.get('source_index'))) ?? feeder?.sourceIndex ?? null,
+                sourceIndex:
+                    (source && safeRead(() => new URL(source.url).searchParams.get('source_index'))) ??
+                    feeder?.sourceIndex ??
+                    null,
                 audioTrack,
                 audioFormat: getAudioFormatMetadata(audioTrack),
                 time: normalizeNumber(stream.time),
@@ -280,5 +283,12 @@ export function pulseSyncYaspWorkerBootstrap(
         throw new Error(`Failed to load worker source for PulseSync native audio tap: ${sourceUrl}`);
     }
 
-    (0, eval)(`${patchWorkerSource(workerSource)}\n//# sourceURL=${sourceUrl}?pulsesync-native-audio-tap`);
+    const script = new Blob([patchWorkerSource(workerSource)], { type: 'application/javascript' });
+    const scriptUrl = URL.createObjectURL(script);
+
+    try {
+        worker.importScripts(scriptUrl);
+    } finally {
+        URL.revokeObjectURL(scriptUrl);
+    }
 }

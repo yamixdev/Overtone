@@ -1272,6 +1272,32 @@
                     (null == (s = e.reaction) || s.dispose(), (e.reaction = null));
                 }),
                 d = t(45621);
+            // for PulseSync: BEGIN isolate MobX observer administration from render context
+            // Adapted from mobxjs/mobx #4689 and #4786 (module-level factory, protected from minifier inlining).
+            function createObserverAdministration(baseComponentName) {
+                const n = {
+                    reaction: null,
+                    onStoreChange: null,
+                    stateVersion: Symbol(),
+                    name: baseComponentName,
+                    subscribe: function (e) {
+                        return (
+                            u.unregister(n),
+                            (n.onStoreChange = e),
+                            n.reaction || (g(n), (n.stateVersion = Symbol())),
+                            function () {
+                                var e;
+                                ((n.onStoreChange = null), null == (e = n.reaction) || e.dispose(), (n.reaction = null));
+                            }
+                        );
+                    },
+                    getSnapshot: function () {
+                        return n.stateVersion;
+                    },
+                };
+                return n;
+            }
+            // for PulseSync: END isolate MobX observer administration from render context
             function g(e) {
                 e.reaction = new n.qT('observer'.concat(e.name), function () {
                     var s;
@@ -1312,29 +1338,9 @@
                         var t,
                             i,
                             r = o.useRef(null);
-                        if (!r.current) {
-                            var n = {
-                                reaction: null,
-                                onStoreChange: null,
-                                stateVersion: Symbol(),
-                                name: s,
-                                subscribe: function (e) {
-                                    return (
-                                        u.unregister(n),
-                                        (n.onStoreChange = e),
-                                        n.reaction || (g(n), (n.stateVersion = Symbol())),
-                                        function () {
-                                            var e;
-                                            ((n.onStoreChange = null), null == (e = n.reaction) || e.dispose(), (n.reaction = null));
-                                        }
-                                    );
-                                },
-                                getSnapshot: function () {
-                                    return n.stateVersion;
-                                },
-                            };
-                            r.current = n;
-                        }
+                        // for PulseSync: BEGIN create observer administration without retaining render context
+                        if (!r.current) r.current = /*#__NOINLINE__*/ createObserverAdministration(s);
+                        // for PulseSync: END create observer administration without retaining render context
                         var a = r.current;
                         if (
                             (a.reaction || (g(a), u.register(r, a, a)),

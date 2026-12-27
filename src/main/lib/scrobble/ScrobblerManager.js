@@ -7,6 +7,11 @@ const YNISON_METADATA_CACHE_TTL_MS = 60 * 1000;
 const YNISON_METADATA_CACHE_LIMIT = 32;
 const YNISON_METADATA_TIMEOUT_MS = 15000;
 
+function getPosition({ progress }) {
+    const position = typeof progress === 'number' ? progress : progress?.position;
+    return Number.isFinite(position) && position >= 0 ? position : null;
+}
+
 /**
  * ScrobblerManager is responsible for managing all scrobbler services
  * and distributing playing state events to them.
@@ -22,8 +27,10 @@ class ScrobblerManager {
         // Track last processed progress (in seconds) for allowing re-scrobble on restart
         this.lastProcessedProgress = null;
         // Track last processed timestamp to avoid immediate duplicates
-        this.lastProcessedTime = 0;
-        this.ynisonStateRevision = 0;
+        this.lastProcessedTime = null;
+        this.playbackRevision = 0;
+        this.lastPlayId = null;
+        this.remoteActive = false;
         this.ynisonMetadataCache = new Map();
     }
     /**
@@ -52,46 +59,44 @@ class ScrobblerManager {
     getScrobblerByType(type) {
         return this.scrobblers.find((scrobbler) => scrobbler.type === type);
     }
-    /**
-     * Handles a playing state event and distributes it to all enabled scrobblers
-     *
-     * Has a debounce to prevent spamming the scrobblers with the same event.
-     *
-     * @param playingState The current playing state
-     */
+    invalidatePendingPlayback() {
+        ++this.playbackRevision;
+        clearTimeout(this.debounceTimeout);
+        this.debounceTimeout = null;
+        this.remoteActive = false;
+        this.lastProcessedTime = null;
+    }
+    isReplay(state) {
+        if (!state.isPlaying || this.currentTrackId !== state.track.id || state.discordPlayback?.seeked) return false;
+        const position = getPosition(state);
+        if (position === null || position > 3) return false;
+        // A fresh Sonata play starts a new listen. Seeking within the same play does not.
+        if (this.lastPlayId && state.playId) return this.lastPlayId !== state.playId;
+        const duration = state.track.durationMs / 1000;
+        return duration >= 30 && this.lastProcessedProgress !== null && this.lastProcessedProgress >= duration - 5;
+    }
     handlePlayingState(playingState) {
-        if (!playingState?.track) return;
-        if (playingState.track.id.startsWith('generative')) return;
-        if (playingState.status.startsWith('loading')) return;
-        if (this.debounceTimeout) {
-            clearTimeout(this.debounceTimeout);
-            this.debounceTimeout = null;
-        }
+        if (!playingState?.track || playingState.status?.startsWith('loading')) return;
+        // Ynison pauses the local player as part of a remote handoff.
+        if (!playingState.isPlaying && this.remoteActive) return;
+        const wasRemote = this.remoteActive;
+        this.remoteActive = false;
+        ++this.playbackRevision;
+        clearTimeout(this.debounceTimeout);
+        this.debounceTimeout = null;
+        if (String(playingState.track.id).startsWith('generative')) return;
 
-        const now = Date.now();
-        const progress = typeof playingState.progress === 'number' ? playingState.progress : null;
-        const sameTrack = playingState.track.id === this.currentTrackId;
-        const samePlayingState = this.currentTrackPlaying === playingState.isPlaying;
-
-        if (sameTrack && samePlayingState) {
+        if (!wasRemote && playingState.track.id === this.currentTrackId && this.currentTrackPlaying === playingState.isPlaying) {
             const isLiked = playingState.actionsStore?.isLiked;
-            if (typeof isLiked === 'boolean' && isLiked !== this.lastProcessedLiked) {
+            if ((typeof isLiked === 'boolean' && isLiked !== this.lastProcessedLiked) || this.isReplay(playingState)) {
                 this.processPlayingState(playingState);
                 return;
             }
-            const restarted = progress !== null && this.lastProcessedProgress !== null && progress < this.lastProcessedProgress;
-            const restartedFromZero = progress === 0 && this.lastProcessedProgress && this.lastProcessedProgress > 0;
-
-            const MIN_REPEAT_INTERVAL_MS = 15 * 1000; // 15 seconds
-
-            if (!restarted && !restartedFromZero) {
-                if (now - this.lastProcessedTime < MIN_REPEAT_INTERVAL_MS) {
-                    return;
-                }
-            }
+            if (this.lastProcessedTime !== null && Date.now() - this.lastProcessedTime < 15000) return;
         }
 
         this.debounceTimeout = setTimeout(() => {
+            this.debounceTimeout = null;
             this.processPlayingState(playingState);
         }, ScrobblerManager.DEBOUNCE_DELAY_MS);
     }
@@ -103,16 +108,18 @@ class ScrobblerManager {
     processPlayingState(playingState) {
         if (!playingState) return;
 
-        if (this.currentTrackId !== playingState.track.id) this.lastProcessedLiked = undefined;
+        const replay = this.isReplay(playingState);
+        if (this.currentTrackId !== playingState.track.id || replay) this.lastProcessedLiked = undefined;
+        this.lastPlayId = playingState.playId || null;
         this.currentTrackId = playingState.track.id;
         this.currentTrackPlaying = playingState.isPlaying;
         if (typeof playingState.actionsStore?.isLiked === 'boolean') this.lastProcessedLiked = playingState.actionsStore.isLiked;
         // store last processed progress/time for duplicate handling
-        this.lastProcessedProgress = typeof playingState.progress === 'number' ? playingState.progress : null;
+        this.lastProcessedProgress = getPosition(playingState);
         this.lastProcessedTime = Date.now();
 
         this.logger.info(`Processing playing state: ${playingState.isPlaying ? 'Playing' : 'Paused'} with status "${playingState.status}" - ${playingState.track.title}`);
-        this.scrobblers.filter((scrobbler) => scrobbler.isEnabled()).forEach((scrobbler) => scrobbler.handleEvent(playingState));
+        this.scrobblers.filter((scrobbler) => scrobbler.isEnabled()).forEach((scrobbler) => scrobbler.handleEvent(playingState, replay));
     }
     getYnisonTrackMetadata(trackKey) {
         const cached = this.ynisonMetadataCache.get(trackKey);
@@ -143,40 +150,41 @@ class ScrobblerManager {
     }
 
     async handlePlayingStateFromYnison(ynisonState) {
-        const revision = ++this.ynisonStateRevision;
         if (!ynisonState || store_js_1.get('modSettings.scrobblers.lastfm.fromYnison') === false) return;
-        let partialPlayerState = {};
-        let currentTrackData = ynisonState?.rawData?.player_state?.player_queue?.playable_list[ynisonState?.rawData?.player_state?.player_queue?.current_playable_index];
-        if (!currentTrackData) return;
+        const { rawData, localDeviceId } = ynisonState;
+        if (localDeviceId && rawData?.active_device_id_optional === localDeviceId) {
+            ++this.playbackRevision;
+            this.remoteActive = false;
+            return;
+        }
+        const queue = rawData?.player_state?.player_queue;
+        const currentTrackData = queue?.playable_list?.[queue.current_playable_index];
+        const status = rawData?.player_state?.status;
+        if (!currentTrackData?.playable_id || typeof status?.paused !== 'boolean') return;
+        const revision = ++this.playbackRevision;
+        clearTimeout(this.debounceTimeout);
+        this.debounceTimeout = null;
+        this.remoteActive = !status.paused;
 
         let fetchedTrack;
         try {
             fetchedTrack = await this.getYnisonTrackMetadata(`${currentTrackData.playable_id}:${currentTrackData.album_id_optional ?? ''}`);
         } catch (error) {
-            if (revision === this.ynisonStateRevision) this.logger.warn('Failed to load Ynison track metadata:', error.message);
+            if (revision === this.playbackRevision) {
+                this.remoteActive = false;
+                this.logger.warn('Failed to load Ynison track metadata:', error.message);
+            }
             return;
         }
-        if (revision !== this.ynisonStateRevision || store_js_1.get('modSettings.scrobblers.lastfm.fromYnison') === false) return;
-
-        partialPlayerState.track = structuredClone(fetchedTrack);
-        partialPlayerState.progress = parseInt(ynisonState?.rawData?.player_state?.status?.progress_ms);
-        partialPlayerState.status = ynisonState?.rawData?.player_state?.status?.paused ? 'paused' : 'playing';
-
-        partialPlayerState.isPlaying = partialPlayerState.status === 'playing';
-
-        partialPlayerState.devices = ynisonState?.rawData?.devices;
-
-        let currentDevice = undefined;
-
-        ynisonState?.rawData?.devices?.forEach((device) => {
-            if (device?.info?.device_id && device?.info?.device_id === ynisonState?.rawData?.active_device_id_optional) currentDevice = device;
+        if (revision !== this.playbackRevision || store_js_1.get('modSettings.scrobblers.lastfm.fromYnison') === false) return;
+        this.processPlayingState({
+            track: structuredClone(fetchedTrack),
+            progress: Number(status.progress_ms) / 1000,
+            status: status.paused ? 'paused' : 'playing',
+            isPlaying: !status.paused,
+            devices: rawData.devices,
+            currentDevice: rawData.devices?.find((device) => device?.info?.device_id && device.info.device_id === rawData.active_device_id_optional),
         });
-
-        partialPlayerState.currentDevice = currentDevice;
-
-        if (partialPlayerState.progress && partialPlayerState.progress !== 0) partialPlayerState.progress = Math.round(partialPlayerState.progress / 1000);
-
-        this.processPlayingState(partialPlayerState);
     }
 }
 exports.ScrobblerManager = ScrobblerManager;

@@ -5447,6 +5447,7 @@
                 window.musicDesktop?.player.reportState({
                     status: state.playerState.status.value,
                     isPlaying: state.playerState.status.value === 'playing',
+                    playId: entity?.playId,
                     canMoveBackward: actions?.moveBackward?.value,
                     canMoveForward: actions?.moveForward?.value,
                     track,

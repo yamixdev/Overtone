@@ -388,6 +388,24 @@ const handleApplicationEvents = (window) => {
     addonModuleHost.attach(pulseSyncManager_js_1, window.webContents);
     pulseSyncManager_js_1.start();
     scrobbleManager_js_1.handleRegisterPulseSyncScrobbler(pulseSyncManager_js_1);
+    const watchLastFm = (key, listener) => {
+        const unsubscribe = store_js_1.onDidChange(`modSettings.scrobblers.lastfm.${key}`, listener);
+        window.once('closed', unsubscribe);
+    };
+    watchLastFm('autoLike', (enabled) => getLastFmScrobbler().handleAutoLikeChange(enabled));
+    watchLastFm('enable', (enabled) => {
+        getLastFmScrobbler().resetTrackState();
+        if (enabled) {
+            scrobbleManager_js_1.scrobblerManager.invalidatePendingPlayback();
+            sendToApplicationRenderer(window, events_js_1.Events.GET_CURRENT_TRACK);
+        }
+    });
+    watchLastFm('fromYnison', (enabled) => {
+        if (!enabled) {
+            scrobbleManager_js_1.scrobblerManager.invalidatePendingPlayback();
+            sendToApplicationRenderer(window, events_js_1.Events.GET_CURRENT_TRACK);
+        }
+    });
 
     ipcRegistry.on(events_js_1.Events.DOWNLOAD_CURRENT_TRACK, async (event, trackId) => {
         let callback = (progressRenderer, progressWindow) => {

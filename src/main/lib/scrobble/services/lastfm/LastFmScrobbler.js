@@ -41,7 +41,6 @@ class LastFmScrobbler {
         this.likeLookupInFlight = null;
         this.nextLikeLookupAt = 0;
         this.likeAccess = 'unknown';
-        this.lastAutoLikeEnabled = undefined;
         this.likeSyncInFlight = null;
         this.API_KEY = apiKey;
         this.api = new LastFmApi_1.LastFmApi(this.API_KEY, sharedSecret, baseUrl, () => this.getStoredSession());
@@ -155,7 +154,6 @@ class LastFmScrobbler {
         this.store.set(this.SESSION_MIGRATED_KEY, true);
         this.store.delete(this.SESSION_STORE_KEY);
         this.likeAccess = 'unknown';
-        this.lastAutoLikeEnabled = undefined;
         this.resetTrackState();
         const session = electron_1.session;
         await session.defaultSession.clearStorageData({ origin: 'https://www.last.fm' });
@@ -170,16 +168,19 @@ class LastFmScrobbler {
         this.logger.info('Logged out');
         events_js_1.sendLastFmUserInfoUpdated(undefined, undefined);
     }
-    handleEvent(playingState) {
+    handleAutoLikeChange(enabled) {
+        this.likeLookupInFlight = null;
+        if (this.likeSyncInFlight) this.likeSyncInFlight.obsolete = true;
+        this.nowPlayingLastFmTrack = null;
+        this.nextLikeLookupAt = 0;
+        if (!enabled) return;
+        this.setLikeAccess('unknown');
+        this.maybeLookupLikeState();
+    }
+    handleEvent(playingState, replay = false) {
         if (!this.isEnabled() || !playingState?.track) return;
-        const autoLikeEnabled = Boolean(store_js_1.getModSettings()?.scrobblers?.lastfm?.autoLike);
-        if (autoLikeEnabled && this.lastAutoLikeEnabled === false && this.likeAccess === 'restricted') {
-            this.setLikeAccess('unknown');
-            this.nextLikeLookupAt = 0;
-        }
-        this.lastAutoLikeEnabled = autoLikeEnabled;
         this.currentPlayingState = playingState;
-        if (this.isTrackChanged(playingState.track)) {
+        if (replay || this.isTrackChanged(playingState.track)) {
             this.handleTrackChange(playingState);
         } else if (this.isPlaybackStateChanged(playingState)) {
             this.handlePlaybackStateChange(playingState);
@@ -233,8 +234,8 @@ class LastFmScrobbler {
         });
     }
     maybeLookupLikeState() {
-        if (!this.nowPlayingCompleted || !this.currentPlayingState?.isPlaying || !this.lastAutoLikeEnabled ||
-            this.likeAccess === 'restricted' || this.nowPlayingLastFmTrack || this.likeLookupInFlight || Date.now() < this.nextLikeLookupAt) return;
+        if (!this.nowPlayingCompleted || !this.currentPlayingState?.isPlaying || !this.isEnabled() || !store_js_1.getModSettings()?.scrobblers?.lastfm?.autoLike) return;
+        if (this.likeAccess === 'restricted' || this.nowPlayingLastFmTrack || this.likeLookupInFlight || this.likeSyncInFlight?.obsolete || Date.now() < this.nextLikeLookupAt) return;
         const revision = this.trackRevision;
         const track = this.currentTrack;
         const request = {};
@@ -295,7 +296,7 @@ class LastFmScrobbler {
         try {
             const action = isLiked ? this.api.like : this.api.unlike;
             await action.call(this.api, remote.name, remote.artist.name);
-            if (this.likeSyncInFlight !== request) return;
+            if (this.likeSyncInFlight !== request || request.obsolete) return;
             const current = this.nowPlayingLastFmTrack;
             if (current?.name === remote.name && current?.artist?.name === remote.artist.name) {
                 current.loved = isLiked ? '1' : '0';
@@ -303,6 +304,7 @@ class LastFmScrobbler {
             this.logger.debug(isLiked ? 'Track liked on Last.fm' : 'Track unliked on Last.fm');
             succeeded = true;
         } catch (error) {
+            if (request.obsolete) return;
             if (this.likeSyncInFlight === request && isRestrictedOptionalMethod(error)) {
                 this.setLikeAccess('restricted');
                 this.logger.info('Optional Last.fm love/unlove access is restricted; normal scrobbling remains available.');
@@ -312,6 +314,7 @@ class LastFmScrobbler {
         } finally {
             if (this.likeSyncInFlight === request) {
                 this.likeSyncInFlight = null;
+                if (request.obsolete) this.maybeLookupLikeState();
                 // A failed write is retried by a subsequent state event, not in a tight loop.
                 if (succeeded) this.handleLikeState();
             }
@@ -403,7 +406,6 @@ class LastFmScrobbler {
         this.store.set(this.SESSION_MIGRATED_KEY, true);
         this.store.set(this.SESSION_STORE_KEY, session);
         this.likeAccess = 'unknown';
-        this.lastAutoLikeEnabled = undefined;
         this.resetTrackState();
         this.logger.info('Session fetched and stored');
     }

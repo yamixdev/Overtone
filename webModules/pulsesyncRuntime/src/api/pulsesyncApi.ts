@@ -42,6 +42,8 @@ import type { PulseSyncApi as PublicPulseSyncApi, PulseSyncToastOptions } from '
 import type { AddonSettings, PulseSyncApi, PulseSyncPlayer, RuntimeServices } from '../contracts';
 import { clamp, cloneValue, createEntityId, getPlayerInstance, normalizeAddonId } from '../core/values';
 import { callWithPlayer, tryStoreMethod } from '../features/player';
+import { audioState } from '../audio/state';
+import { getYaspTapMemoryDiagnostics } from '../audio/yasp';
 import { enableNativeSlotTooltips } from '../features/nativeUi';
 import { injectNativeSlotItems } from '../features/nativeSlots';
 import { createNativeControlsRenderer } from '../features/nativeControls';
@@ -63,6 +65,7 @@ import {
     capturePageEntityRequest,
     clearTrackReplacementsForOwner,
     getPageEntity,
+    getPageEntityMemoryDiagnostics,
     getPlayerSnapshot,
     getQueueSnapshot,
     getRouteSnapshot,
@@ -422,6 +425,37 @@ export function ensurePulseSyncApi(services: RuntimeServices): PulseSyncApi {
             window.__PULSESYNC_APPLY_R128_NORMALIZATION__?.(Boolean(enabled));
         },
         getTrackReplacement,
+        async getMemoryDiagnostics() {
+            const sprite = document.getElementById('__overtone_native_icon_sprite_v1__');
+            let graphConnectionCount = 0;
+
+            for (const records of audioState.graphConnections.values()) {
+                graphConnectionCount += records.length;
+            }
+
+            const runtime = {
+                sampledAt: Date.now(),
+                windowVisible: window.musicDesktop?.window?.getVisibility?.() ?? null,
+                nativeSpriteSymbols: sprite?.querySelectorAll('symbol').length ?? 0,
+                pageEntities: getPageEntityMemoryDiagnostics(),
+                audioGraph: {
+                    contextCount: audioState.contexts.size,
+                    trackedSourceCount: audioState.graphConnections.size,
+                    graphConnectionCount,
+                    mutedConnectionCount: audioState.mutedConnections.length,
+                },
+                yaspTap: getYaspTapMemoryDiagnostics(),
+            };
+            let desktop: unknown = null;
+
+            try {
+                desktop = (await window.musicDesktop?.app?.getMemoryDiagnostics()) ?? null;
+            } catch {
+                // A renderer without the desktop bridge can still report runtime counters.
+            }
+
+            return { runtime, desktop };
+        },
         async getModSetting(key: unknown) {
             const normalizedKey = normalizeModSettingKey(key);
 

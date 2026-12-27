@@ -38,6 +38,22 @@ function getTapMode(chunkTapEnabled = isChunkTapEnabled()) {
     return window.__PULSESYNC_YASP_AUDIO_FORMAT_TAP === false ? TAP_OFF : TAP_METADATA;
 }
 
+export function getYaspTapMemoryDiagnostics() {
+    let reachableWorkerWrappers = 0;
+
+    for (const reference of patchedWorkers) {
+        if (reference.deref()) {
+            reachableWorkerWrappers++;
+        }
+    }
+
+    return {
+        mode: getTapMode(),
+        patchAttempts: workerCounter,
+        reachableWorkerWrappers,
+    };
+}
+
 export function syncYaspTapMode(chunkTapEnabled?: boolean) {
     const mode = getTapMode(chunkTapEnabled);
 

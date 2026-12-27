@@ -50,9 +50,11 @@ const getAppMetrics = () => ({
         name,
         cpu,
         memory: {
+            workingSetSizeKiB: memory.workingSetSize,
+            peakWorkingSetSizeKiB: memory.peakWorkingSetSize,
             workingSetSizeMiB: kibToMiB(memory.workingSetSize),
             peakWorkingSetSizeMiB: kibToMiB(memory.peakWorkingSetSize),
-            ...(memory.privateBytes === undefined ? {} : { privateMemoryMiB: kibToMiB(memory.privateBytes) }),
+            ...(memory.privateBytes === undefined ? {} : { privateMemoryKiB: memory.privateBytes, privateMemoryMiB: kibToMiB(memory.privateBytes) }),
         },
     })),
 });

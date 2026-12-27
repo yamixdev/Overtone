@@ -46,6 +46,7 @@ export type PulseSyncApi = PublicPulseSyncApi &
         registerNativeModals: (listener: () => void) => Cleanup;
         getNativeModal: () => NativeModal | undefined;
         clearAddonModals: (ownerId: string) => void;
+        getMemoryDiagnostics: () => Promise<unknown>;
         getModSetting: (key: unknown) => Promise<unknown>;
         getModSettingSnapshot: (key: unknown) => unknown;
         getLastFmUser: () => Promise<unknown>;

@@ -54,6 +54,18 @@ const routeListeners = new Set<(snapshot: PulseSyncRouteSnapshot) => void>();
 let routeTrackingInstalled = false;
 let lastRouteKey = '';
 
+export function getPageEntityMemoryDiagnostics() {
+    return {
+        artistBriefCount: artistBriefCache.size,
+        artistBriefSerializedBytes: artistBriefCacheBytes,
+        pendingArtistBriefCount: pendingArtistBriefRequests.size,
+        pageEntityPresent: Boolean(lastPageEntity),
+        artistResolverPresent: Boolean(artistBriefResolver),
+        pageEntityListenerCount: pageEntityListeners.size,
+        routeListenerCount: routeListeners.size,
+    };
+}
+
 function toFiniteNumber(value: unknown) {
     const number = Number(value);
 

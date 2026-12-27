@@ -86,7 +86,7 @@ Oxfmt is the formatter on `dev`. Use the nearest `.oxfmtrc.json`; do not reintro
 - Do not launch Electron for testing or validation, including hidden windows, temporary scripts, smoke checks, and toolset commands that start or restart Electron. Use static checks and existing tests that run without launching Electron.
 - Use the smallest relevant existing checks. For toolset JS, syntax-check touched files and inspect the relevant CLI path. For modified chunks, check syntax at the exact path. For web modules, use the relevant lint/typecheck/build commands above.
 - After settings changes, check settings itself and build WebHost when the task requires the production bundle. The settings preview alone does not verify integration into Yandex Music.
-- The root `test` script is a placeholder that exits with an error. Do not present it as a useful test suite.
+- Run `yarn test` at the repository root for the Node.js regression suite in `toolset/tests/*.test.js`. Use `corepack yarn test` if the global Yarn version differs from the pinned version.
 - Static checks establish syntax/types/buildability, not live playback, clipboard behavior, addon activation, installed-app behavior, CI success or publication. Report runtime checks only if actually performed; identify any missing proof.
 - For documentation-only edits, check referenced paths, scripts, conflicting instructions and `git diff --check`. Do not start servers, build the app or run release workflows for prose changes.
 - Stop once the scoped checks pass; broaden validation only for a concrete unresolved risk or required gate.

@@ -443,6 +443,7 @@
                     });
                     motion.addEventListener('change', invalidate);
                     document.addEventListener('visibilitychange', invalidate);
+                    const unsubscribeWindowVisibility = window.musicDesktop?.window?.onVisibilityChanged?.(invalidate);
                     return () => {
                         invalidate();
                         motionPreference.current = null;
@@ -451,6 +452,7 @@
                         unsubscribeSeek?.();
                         motion.removeEventListener('change', invalidate);
                         document.removeEventListener('visibilitychange', invalidate);
+                        unsubscribeWindowVisibility?.();
                     };
                 }, [state, enabled]);
 
@@ -477,6 +479,7 @@
                         const rate = state.speed?.value ?? 1;
                         if (
                             document.hidden ||
+                            window.musicDesktop?.window?.getVisibility?.() === false ||
                             motionPreference.current?.matches ||
                             blocked ||
                             scrubbing?.current ||

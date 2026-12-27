@@ -3316,9 +3316,9 @@
                     return (0, _.jsx)(O, {
                         position: w,
                         // for PulseSync: BEGIN pass Wave timing to both title layout variants
-                        visualPosition: N,
-                        visualDuration: g,
-                        seekRef: A,
+                        visualPosition: h,
+                        visualDuration: x,
+                        seekRef: C,
                         // for PulseSync: END pass Wave timing to both title layout variants
                         duration: x,
                         progress: P,

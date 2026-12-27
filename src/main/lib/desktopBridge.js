@@ -3,6 +3,7 @@ const electron = require('electron');
 const { IpcChannel, RendererTrustProfile } = require('../types/desktop.js');
 const { classifyRendererUrl } = require('./desktopPolicy.js');
 const { createPulseSyncDesktopBridge } = require('./pulsesync/desktopBridge.js');
+const { readMetric, getProcessMemorySnapshot } = require('./memoryDiagnostics.js');
 const isRecord = (value) => {
     return typeof value === 'object' && value !== null;
 };
@@ -43,6 +44,14 @@ const createMusicDesktopBridge = (runtime) => ({
         close: () => electron.ipcRenderer.send(IpcChannel.WINDOW_CLOSE),
     },
     app: {
+        getMemoryDiagnostics: async () => {
+            const [renderer, resources, main] = await Promise.all([
+                getProcessMemorySnapshot(),
+                readMetric(() => electron.webFrame.getResourceUsage()),
+                electron.ipcRenderer.invoke(IpcChannel.MEMORY_DIAGNOSTICS),
+            ]);
+            return { renderer, rendererResourceUsageBytes: resources, main };
+        },
         ready: (language) => electron.ipcRenderer.send(IpcChannel.APPLICATION_READY, language),
         setTheme: (theme) => electron.ipcRenderer.send(IpcChannel.APPLICATION_THEME, theme),
         installUpdate: () => electron.ipcRenderer.send(IpcChannel.INSTALL_UPDATE),

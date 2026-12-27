@@ -248,6 +248,15 @@ const handleApplicationEvents = (window) => {
     ipcRegistry.on(IpcChannel.BOOTSTRAP, (event) => {
         event.returnValue = deviceInfo_js_1.getDesktopRuntimeInfo();
     });
+    ipcRegistry.handle(IpcChannel.MEMORY_DIAGNOSTICS, async () => {
+        const { readMetric, getProcessMemorySnapshot } = require('./lib/memoryDiagnostics.js');
+        return {
+            process: await getProcessMemorySnapshot(),
+            appMetrics: await readMetric(() => deviceInfo_js_1.getAppMetrics()),
+            nativeAudio: await readMetric(() => nativeAudioOutput.getMemoryDiagnostics()),
+            taskbar: await readMetric(() => taskBarExtension_js_1.getMemoryDiagnostics()),
+        };
+    });
     ipcRegistry.on(IpcChannel.AUTH_DIAGNOSTIC, (_event, payload) => authDiagnostics.recordRenderer(payload));
     ipcRegistry.on(IpcChannel.OFFLINE_SYNC_CONFIG, (_event, config) => setOfflineSyncConfig(config));
     ipcRegistry.on(IpcChannel.SAVE_PNG_IMAGE_TO_LOCAL_DISK, async (_event, payload) => {

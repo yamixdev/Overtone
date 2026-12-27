@@ -24,7 +24,26 @@ const toMB = (bytes) => {
     return Math.round(bytes / 1024 / 1024);
 };
 const kibToMiB = (kibibytes) => Math.round(kibibytes / 1024);
+const getWindowProcessRoles = () => {
+    const roles = [];
+    const append = (contents, role) => {
+        if (!contents || contents.isDestroyed()) return;
+        try {
+            roles.push({ pid: contents.getOSProcessId(), webContentsId: contents.id, role });
+        } catch {
+            // A renderer may terminate while an on-demand sample is being collected.
+        }
+    };
+    for (const window of electron_1.BrowserWindow?.getAllWindows() ?? []) {
+        if (window.isDestroyed()) continue;
+        const contents = window.webContents;
+        append(contents, window.isMainWindow ? 'main-window' : 'auxiliary-window');
+        if (!contents.isDestroyed()) append(contents.devToolsWebContents, 'devtools');
+    }
+    return roles;
+};
 const getAppMetrics = () => ({
+    windowProcessRoles: getWindowProcessRoles(),
     processes: electron_1.app.getAppMetrics().map(({ pid, type, name, cpu, memory }) => ({
         pid,
         type,
@@ -37,6 +56,7 @@ const getAppMetrics = () => ({
         },
     })),
 });
+exports.getAppMetrics = getAppMetrics;
 const updateMaxDisplayFrameRateRefresh = () => {
     deviceInfoLogger.info('Getting max refresh rate');
     const displays = electron_1.screen?.getAllDisplays() ?? [electron_1.screen?.getPrimaryDisplay()];

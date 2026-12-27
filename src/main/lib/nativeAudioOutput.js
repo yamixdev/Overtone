@@ -756,6 +756,36 @@ const getWasapiOutputSignature = (format, rendererOptions) =>
         deviceId: rendererOptions.deviceId ?? null,
     });
 
+exports.getMemoryDiagnostics = () => {
+    const initBuffers = new Set();
+    let initViewBytes = 0;
+    for (const stat of chunkStats.values()) {
+        if (!stat.initChunk) continue;
+        initViewBytes += stat.initChunk.byteLength;
+        initBuffers.add(stat.initChunk.buffer);
+    }
+    const preloaded = Array.from(yaspPreloadedStreams.values());
+    const session = wasapiExclusiveOutputSession;
+    const store = session?.trackStore?.getState?.();
+    return {
+        configuredSourceCount: sources.size,
+        chunkStatsCount: chunkStats.size,
+        initViewBytes,
+        initBackingBytes: Array.from(initBuffers).reduce((sum, buffer) => sum + buffer.byteLength, 0),
+        preloadedStreamCount: preloaded.length,
+        preloadedChunkCount: preloaded.reduce((sum, entry) => sum + entry.chunks.length, 0),
+        preloadedBytes: preloaded.reduce((sum, entry) => sum + entry.bytes, 0),
+        activeSession: session
+            ? {
+                  encodedBytes: store?.encodedBytes ?? null,
+                  pcmPublishedBytes: store?.pcmBytes ?? null,
+                  pcmReservedBytes: store?.maxPcmBytes ?? null,
+                  pcmCommittedBytes: store?.pcmCommittedBytes ?? null,
+              }
+            : null,
+    };
+};
+
 const getWasapiExclusiveStatus = () => {
     const wasapiExclusive = getWasapiExclusiveModule();
     const deviceAvailability = getWasapiExclusiveDeviceAvailability(true);

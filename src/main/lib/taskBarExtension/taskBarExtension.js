@@ -149,6 +149,17 @@ const renderedThumbnailBufferCache = new LRUCache(24);
  */
 const pendingImageRequests = new Map();
 
+exports.getMemoryDiagnostics = () => ({
+    encodedCoverCount: imageBufferCache.size,
+    encodedCoverBytes: Array.from(imageBufferCache.map.values()).reduce((sum, buffer) => sum + buffer.byteLength, 0),
+    renderedThumbnailCount: renderedThumbnailBufferCache.size,
+    defaultCoverCount: defaultTrackCoverBufferCache.size,
+    defaultCoverBytes: Array.from(defaultTrackCoverBufferCache.values()).reduce((sum, buffer) => sum + buffer.byteLength, 0),
+    pendingImageRequestCount: pendingImageRequests.size,
+    sharpCache: sharp?.cache?.() ?? null,
+    sharpCounters: sharp?.counters?.() ?? null,
+});
+
 /**
  * Загружает картинку по URL с LRU-кэшированием и дедупликацией in-flight запросов.
  * @param {string | undefined} url

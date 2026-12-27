@@ -1,6 +1,7 @@
 'use strict';
 var IpcChannel = ((IpcChannel2) => {
     IpcChannel2['BOOTSTRAP'] = 'desktop:bootstrap';
+    IpcChannel2['MEMORY_DIAGNOSTICS'] = 'desktop:application:memory-diagnostics';
     IpcChannel2['WINDOW_MINIMIZE'] = 'desktop:window:minimize';
     IpcChannel2['WINDOW_MAXIMIZE'] = 'desktop:window:maximize';
     IpcChannel2['WINDOW_CLOSE'] = 'desktop:window:close';

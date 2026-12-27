@@ -249,7 +249,11 @@ export function serializeConfig(enabled: boolean, items: ShortcutDraft[]): Globa
 
         if (accelerator && commands.length) {
             const key = commands.join(' ');
-            if (Object.hasOwn(config, key)) throw new Error('Одинаковые действия нельзя сохранить как два отдельных хоткея.');
+
+            if (Object.hasOwn(config, key)) {
+                throw new Error('Одинаковые действия нельзя сохранить как два отдельных хоткея.');
+            }
+
             config[key] = accelerator;
         }
     }

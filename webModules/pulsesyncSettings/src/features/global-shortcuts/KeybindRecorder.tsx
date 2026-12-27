@@ -5,7 +5,8 @@ import styles from './KeybindRecorder.module.scss';
 type KeybindRecorderProps = {
     disabled?: boolean;
     onChange: (value: string) => void;
-    onRecordingChange: (recording: boolean) => void;
+    id: string;
+    onRecordingChange: (id: string, recording: boolean) => void;
     value: string;
 };
 
@@ -84,12 +85,12 @@ function getKey(event: KeyboardEvent) {
         return NAMED_KEYS[event.key];
     }
 
-    if (event.key?.length === 1) {
-        return event.key.toUpperCase();
-    }
-
     if (/^Key[A-Z]$/.test(event.code)) {
         return event.code.slice(3);
+    }
+
+    if (event.key?.length === 1 && /^[\x21-\x7e]$/.test(event.key)) {
+        return event.key.toUpperCase();
     }
 
     if (/^Digit[0-9]$/.test(event.code)) {
@@ -103,25 +104,18 @@ function getKey(event: KeyboardEvent) {
     return CODE_KEYS[event.code];
 }
 
-export function KeybindRecorder({ disabled = false, onChange, onRecordingChange, value }: KeybindRecorderProps) {
+export function KeybindRecorder({ disabled = false, id, onChange, onRecordingChange, value }: KeybindRecorderProps) {
     const [isRecording, setIsRecording] = useState(false);
     const [preview, setPreview] = useState('Нажмите сочетание...');
     const rootRef = useRef<HTMLDivElement>(null);
 
     const stopRecording = useCallback(() => {
+        onRecordingChange(id, false);
         setIsRecording(false);
         setPreview('Нажмите сочетание...');
-    }, []);
+    }, [id, onRecordingChange]);
 
-    useEffect(() => {
-        onRecordingChange(isRecording);
-
-        return () => {
-            if (isRecording) {
-                onRecordingChange(false);
-            }
-        };
-    }, [isRecording, onRecordingChange]);
+    useEffect(() => () => onRecordingChange(id, false), [id, onRecordingChange]);
 
     useEffect(() => {
         if (!isRecording) {
@@ -153,8 +147,8 @@ export function KeybindRecorder({ disabled = false, onChange, onRecordingChange,
             }
 
             if (noModifiers && ['Backspace', 'Delete'].includes(event.key)) {
-                onChange('');
                 stopRecording();
+                onChange('');
 
                 return;
             }
@@ -166,7 +160,7 @@ export function KeybindRecorder({ disabled = false, onChange, onRecordingChange,
             }
 
             const modifiers = getModifiers(event);
-            const shiftedSymbol = 'Plus)!@#$%^&*(:<_>?~{|}"'.includes(key);
+            const shiftedSymbol = key === 'Plus' || ')!@#$%^&*(:<_>?~{|}"'.includes(key);
             const accelerator = [
                 ...(shiftedSymbol ? modifiers.filter((modifier) => modifier !== 'Shift') : modifiers),
                 key,
@@ -206,7 +200,14 @@ export function KeybindRecorder({ disabled = false, onChange, onRecordingChange,
                 data-recording={isRecording}
                 type="button"
                 disabled={disabled}
-                onClick={() => setIsRecording((recording) => !recording)}
+                onClick={() => {
+                    if (isRecording) {
+                        stopRecording();
+                    } else {
+                        onRecordingChange(id, true);
+                        setIsRecording(true);
+                    }
+                }}
             >
                 {isRecording ? preview : formatAccelerator(value)}
             </button>

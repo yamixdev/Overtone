@@ -24,8 +24,8 @@ var PlayerActions;
     PlayerActions['REPEAT_ONE'] = 'REPEAT_ONE';
 
     PlayerActions['TOGGLE_SHUFFLE'] = 'TOGGLE_SHUFFLE';
-    PlayerActions['SHUFFLE'] = 'SHUFFLE'; // UNSUPPORTED
-    PlayerActions['SHUFFLE_NONE'] = 'SHUFFLE_NONE'; // UNSUPPORTED
+    PlayerActions['SHUFFLE'] = 'SHUFFLE';
+    PlayerActions['SHUFFLE_NONE'] = 'SHUFFLE_NONE';
 
     PlayerActions['INCREASE_VOLUME'] = 'INCREASE_VOLUME'; // 0.0 - 1.0
     PlayerActions['DECREASE_VOLUME'] = 'DECREASE_VOLUME'; // 0.0 - 1.0

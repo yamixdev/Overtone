@@ -17523,6 +17523,10 @@
                                     case 'TOGGLE_SHUFFLE':
                                         e?.toggleShuffle();
                                         break;
+                                    case 'SHUFFLE':
+                                    case 'SHUFFLE_NONE':
+                                        if (e && e.state.queueState.shuffle.value !== (action === 'SHUFFLE')) e.toggleShuffle();
+                                        break;
                                     case 'TOGGLE_LIKE':
                                     case 'LIKE':
                                     case 'LIKE_NONE':

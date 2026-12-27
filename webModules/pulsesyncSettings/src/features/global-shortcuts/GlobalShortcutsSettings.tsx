@@ -27,25 +27,26 @@ type GlobalShortcutsSettingsProps = {
 
 export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
     const [enabled, setEnabled] = useState(true);
-    const [error, setError] = useState<string>();
-    const [isLoading, setIsLoading] = useState(true);
+    const [saveError, setError] = useState<string>();
+    const error = api ? saveError : 'API настроек недоступен';
+    const [loadedApi, setLoadedApi] = useState<ModSettingsApi>();
+    const isLoading = loadedApi !== api;
     const [items, setItems] = useState<ShortcutDraft[]>([]);
     const recordingIdsRef = useRef(new Set<string>());
     const persistRevisionRef = useRef(0);
+    const confirmedRef = useRef({ enabled: false, items: [] as ShortcutDraft[], revision: 0 });
     const actionOptions = useMemo(() => buildActionOptions(items), [items]);
 
     useEffect(() => {
-        if (!api) {
-            setIsLoading(false);
-            setError('API настроек недоступен');
+        persistRevisionRef.current++;
 
+        if (!api) {
             return;
         }
 
         let active = true;
         const recordingIds = recordingIdsRef.current;
 
-        setIsLoading(true);
         void api
             .getModSetting(GLOBAL_SHORTCUTS_KEY)
             .then((value) => {
@@ -55,6 +56,7 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
 
                 const parsed = parseConfig(value);
 
+                confirmedRef.current = { ...parsed, revision: persistRevisionRef.current };
                 setEnabled(parsed.enabled);
                 setItems(parsed.items);
                 setError(undefined);
@@ -66,7 +68,7 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
             })
             .finally(() => {
                 if (active) {
-                    setIsLoading(false);
+                    setLoadedApi(api);
                 }
             });
 
@@ -84,12 +86,19 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
             }
 
             const revision = ++persistRevisionRef.current;
+
             setError(undefined);
 
             try {
                 await api.setModSetting(GLOBAL_SHORTCUTS_KEY, serializeConfig(nextEnabled, nextItems));
+
+                if (revision > confirmedRef.current.revision) {
+                    confirmedRef.current = { enabled: nextEnabled, items: nextItems, revision };
+                }
             } catch (reason) {
                 if (revision === persistRevisionRef.current) {
+                    setEnabled(confirmedRef.current.enabled);
+                    setItems(confirmedRef.current.items);
                     setError(reason instanceof Error ? reason.message : 'Не удалось сохранить хоткеи');
                 }
             }
@@ -99,15 +108,12 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
 
     const updateItems = useCallback(
         (update: (current: ShortcutDraft[]) => ShortcutDraft[]) => {
-            setItems((current) => {
-                const next = update(current);
+            const next = update(items);
 
-                void persist(enabled, next);
-
-                return next;
-            });
+            setItems(next);
+            void persist(enabled, next);
         },
-        [enabled, persist],
+        [enabled, items, persist],
     );
 
     const updateEnabled = useCallback(
@@ -125,6 +131,7 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
             }
 
             const recordingIds = recordingIdsRef.current;
+            const wasRecording = recordingIds.size > 0;
 
             if (recording) {
                 recordingIds.add(id);
@@ -132,7 +139,9 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
                 recordingIds.delete(id);
             }
 
-            api.setGlobalShortcutsRecording(recordingIds.size > 0);
+            if (wasRecording !== (recordingIds.size > 0)) {
+                api.setGlobalShortcutsRecording(!wasRecording);
+            }
         },
         [api],
     );
@@ -233,10 +242,11 @@ export function GlobalShortcutsSettings({ api }: GlobalShortcutsSettingsProps) {
                             </button>
                         </header>
                         <KeybindRecorder
+                            id={item.id}
                             value={item.accelerator}
                             disabled={!enabled}
                             onChange={(value) => updateAccelerator(item.id, value)}
-                            onRecordingChange={(recording) => setRecording(item.id, recording)}
+                            onRecordingChange={setRecording}
                         />
                         {item.commands.map((command, commandIndex) => {
                             const valueMeta = ACTION_VALUE_META[command.action];

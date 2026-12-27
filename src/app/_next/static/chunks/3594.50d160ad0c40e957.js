@@ -3011,6 +3011,9 @@
                     ).json();
                 }
                 async getBriefInfo(t, e) {
+                    // for PulseSync: BEGIN bind native page entity response to its request scope
+                    const pulseSyncPageRequest = window.pulsesyncApi?.capturePageEntityRequest?.('artist', t.artistId);
+                    // for PulseSync: END bind native page entity response to its request scope
                     // for PulseSync: BEGIN intercept artists.getBriefInfo and publish artist metadata
                     // for PulseSync WebHost: BEGIN wrap the upstream entity request for addon interception and publication
                     const pulseSyncOriginal = async (t, e) => {
@@ -3038,7 +3041,7 @@
                               this[method](request, options),
                           )
                         : await pulseSyncOriginal(t, e);
-                    if (!window.pulsesyncApi?.isInternalResourceCall?.(e)) window.pulsesyncApi?.publishPageEntity?.('artist', pulseSyncResponse, void 0, !0);
+                    if (!window.pulsesyncApi?.isInternalResourceCall?.(e)) window.pulsesyncApi?.publishPageEntity?.('artist', pulseSyncResponse, void 0, !0, pulseSyncPageRequest);
                     return pulseSyncResponse;
                     // for PulseSync: END intercept artists.getBriefInfo and publish artist metadata
                 }
@@ -3187,6 +3190,9 @@
                     ).json();
                 }
                 async getInfo(t, e) {
+                    // for PulseSync: BEGIN bind native page entity response to its request scope
+                    const pulseSyncPageRequest = window.pulsesyncApi?.capturePageEntityRequest?.('artist', t.artistId);
+                    // for PulseSync: END bind native page entity response to its request scope
                     // for PulseSync: BEGIN intercept artists.getInfo and publish artist metadata
                     // for PulseSync WebHost: BEGIN wrap the upstream entity request for addon interception and publication
                     const pulseSyncOriginal = async (t, e) => {
@@ -3203,7 +3209,7 @@
                               this[method](request, options),
                           )
                         : await pulseSyncOriginal(t, e);
-                    if (!window.pulsesyncApi?.isInternalResourceCall?.(e)) window.pulsesyncApi?.publishPageEntity?.('artist', pulseSyncResponse, () => this.getBriefInfo(t, e));
+                    if (!window.pulsesyncApi?.isInternalResourceCall?.(e)) window.pulsesyncApi?.publishPageEntity?.('artist', pulseSyncResponse, () => this.getBriefInfo(t, e), !1, pulseSyncPageRequest);
                     return pulseSyncResponse;
                     // for PulseSync: END intercept artists.getInfo and publish artist metadata
                 }
@@ -4217,6 +4223,9 @@
                     (super(t, e), (this.httpClient = t), (this.config = e));
                 }
                 async getAlbumWithRichTracks(t, e) {
+                    // for PulseSync: BEGIN bind native page entity response to its request scope
+                    const pulseSyncPageRequest = window.pulsesyncApi?.capturePageEntityRequest?.('album', t.albumId);
+                    // for PulseSync: END bind native page entity response to its request scope
                     // for PulseSync: BEGIN intercept albums.getAlbumWithRichTracks and publish album metadata
                     // for PulseSync WebHost: BEGIN wrap the upstream entity request for addon interception and publication
                     const pulseSyncOriginal = async (t, e) => {
@@ -4245,11 +4254,14 @@
                     const pulseSyncResponse = window.pulsesyncApi?.executeResourceCall
                         ? await window.pulsesyncApi.executeResourceCall('albums', 'getAlbumWithRichTracks', [t, e], pulseSyncOriginal)
                         : await pulseSyncOriginal(t, e);
-                    if (!window.pulsesyncApi?.isInternalResourceCall?.(e)) window.pulsesyncApi?.publishPageEntity?.('album', pulseSyncResponse);
+                    if (!window.pulsesyncApi?.isInternalResourceCall?.(e)) window.pulsesyncApi?.publishPageEntity?.('album', pulseSyncResponse, void 0, !1, pulseSyncPageRequest);
                     return pulseSyncResponse;
                     // for PulseSync: END intercept albums.getAlbumWithRichTracks and publish album metadata
                 }
                 async getAlbumWithTracksIds(t, e) {
+                    // for PulseSync: BEGIN bind native page entity response to its request scope
+                    const pulseSyncPageRequest = window.pulsesyncApi?.capturePageEntityRequest?.('album', t.albumId);
+                    // for PulseSync: END bind native page entity response to its request scope
                     // for PulseSync: BEGIN intercept albums.getAlbumWithTracksIds and publish album metadata
                     // for PulseSync WebHost: BEGIN wrap the upstream entity request for addon interception and publication
                     const pulseSyncOriginal = async (t, e) => {
@@ -4278,7 +4290,7 @@
                     const pulseSyncResponse = window.pulsesyncApi?.executeResourceCall
                         ? await window.pulsesyncApi.executeResourceCall('albums', 'getAlbumWithTracksIds', [t, e], pulseSyncOriginal)
                         : await pulseSyncOriginal(t, e);
-                    if (!window.pulsesyncApi?.isInternalResourceCall?.(e)) window.pulsesyncApi?.publishPageEntity?.('album', pulseSyncResponse);
+                    if (!window.pulsesyncApi?.isInternalResourceCall?.(e)) window.pulsesyncApi?.publishPageEntity?.('album', pulseSyncResponse, void 0, !1, pulseSyncPageRequest);
                     return pulseSyncResponse;
                     // for PulseSync: END intercept albums.getAlbumWithTracksIds and publish album metadata
                 }
@@ -6773,6 +6785,9 @@
                     (super(t, e), (this.httpClient = t), (this.config = e));
                 }
                 async getPlaylist(t, e) {
+                    // for PulseSync: BEGIN bind native page entity response to its request scope
+                    const pulseSyncPageRequest = window.pulsesyncApi?.capturePageEntityRequest?.('playlist', t.playlistUuid);
+                    // for PulseSync: END bind native page entity response to its request scope
                     // for PulseSync WebHost: BEGIN capture native playlist metadata for addon publication
                     let pulseSyncEntity = await (
                         await this.httpClient.get(
@@ -6795,7 +6810,7 @@
                     ).json();
                     // for PulseSync WebHost: END capture native playlist metadata for addon publication
                     // for PulseSync WebHost: BEGIN publish playlist page metadata to addons
-                    return (window.pulsesyncApi?.publishPageEntity?.('playlist', pulseSyncEntity), pulseSyncEntity);
+                    return (window.pulsesyncApi?.publishPageEntity?.('playlist', pulseSyncEntity, void 0, !1, pulseSyncPageRequest), pulseSyncEntity);
                     // for PulseSync WebHost: END publish playlist page metadata to addons
                 }
                 async getSimilarEntities(t, e) {

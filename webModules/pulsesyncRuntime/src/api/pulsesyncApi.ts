@@ -60,6 +60,7 @@ import {
 } from '../features/nativeModals';
 import { normalizeVibeSeeds, playVibeBySeeds, type VibeParams } from '../features/vibe';
 import {
+    capturePageEntityRequest,
     clearTrackReplacementsForOwner,
     getPageEntity,
     getPlayerSnapshot,
@@ -72,6 +73,7 @@ import {
     onRouteChange,
     publishPageEntity,
     removeTrackReplacement,
+    resetPageEntitySession,
     setTrackReplacement,
     setTrackReplacements,
 } from '../features/addonCapabilities';
@@ -134,6 +136,7 @@ export function ensurePulseSyncApi(services: RuntimeServices): PulseSyncApi {
         return window.pulsesyncApi;
     }
 
+    let resourceSessionOwner: object | undefined;
     const client: PublicPulseSyncApi & DownloadsClient & { navigate: typeof navigate } = {
         navigate,
         getNativeLyricsSnapshot,
@@ -480,7 +483,18 @@ export function ensurePulseSyncApi(services: RuntimeServices): PulseSyncApi {
             );
         },
         publishPageEntity,
-        registerNativeResourceResolver,
+        capturePageEntityRequest,
+        registerNativeResourceResolver(resolve, owner) {
+            if (owner && owner !== resourceSessionOwner) {
+                if (resourceSessionOwner) {
+                    resetPageEntitySession();
+                }
+
+                resourceSessionOwner = owner;
+            }
+
+            registerNativeResourceResolver(resolve);
+        },
         readResource,
         getNativeLyrics,
         isInternalResourceCall,
@@ -537,6 +551,11 @@ export function ensurePulseSyncApi(services: RuntimeServices): PulseSyncApi {
         setPlayerInstance(player: PulseSyncPlayer) {
             services.installStationPlayerProxy(player);
             services.installWasapiPlayerSeekProxy(player);
+
+            if (api.playerInstance && api.playerInstance !== player) {
+                resetPageEntitySession();
+            }
+
             api.playerInstance = player;
             services.bindWasapiCrossfadePlayer(player);
             services.syncWasapiCrossfadePolicy();

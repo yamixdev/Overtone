@@ -50,7 +50,7 @@ export type PulseSyncApi = PublicPulseSyncApi &
         getModSettingSnapshot: (key: unknown) => unknown;
         getLastFmUser: () => Promise<unknown>;
         getLastFmYnisonAvailability: () => Promise<boolean>;
-        registerNativeResourceResolver: typeof import('./features/resourceReads').registerNativeResourceResolver;
+        registerNativeResourceResolver: (resolve: (name: string) => any, owner?: object) => void;
         readResource: typeof import('./features/resourceReads').readResource;
         getNativeLyrics: typeof import('./features/resourceReads').getNativeLyrics;
         isInternalResourceCall: typeof import('./features/resourceHooks').isInternalResourceCall;
@@ -70,11 +70,13 @@ export type PulseSyncApi = PublicPulseSyncApi &
         loginLastFm: () => Promise<unknown>;
         logoutLastFm: () => Promise<unknown>;
         onLastFmUserInfoChange: (listener: (value: unknown) => void) => Cleanup;
+        capturePageEntityRequest: typeof import('./features/addonCapabilities').capturePageEntityRequest;
         publishPageEntity: (
             type: unknown,
             entity: unknown,
             resolveArtistBrief?: unknown,
             artistBriefComplete?: boolean,
+            request?: import('./features/addonCapabilities').PageEntityRequest,
         ) => UnknownRecord | null;
         selectWasapiExclusiveDevice: (deviceId: unknown) => Promise<unknown>;
         setAutoStartupStatus: (isEnabled: unknown) => void;

@@ -373,6 +373,9 @@
                         Object.setPrototypeOf(this, a.prototype));
                 }
             }
+            // for PulseSync: BEGIN stable native resource resolver per container
+            const pulseSyncResourceResolvers = new WeakMap();
+            // for PulseSync: END stable native resource resolver per container
             class c {
                 bindings = {};
                 shared = new Map();
@@ -385,8 +388,16 @@
                     return ((this.bindings = { ...this.bindings, ...t }), this);
                 }
                 get(t) {
-                    if (this.has('TracksResource') && this.has('AlbumResource') && this.has('ArtistsResource'))
-                        window.pulsesyncApi?.registerNativeResourceResolver?.((name) => this.get(name));
+                    // for PulseSync: BEGIN reuse the native resource owner for page entity session boundaries
+                    if (this.has('TracksResource') && this.has('AlbumResource') && this.has('ArtistsResource')) {
+                        let resolve = pulseSyncResourceResolvers.get(this);
+                        if (!resolve) {
+                            resolve = (name) => this.get(name);
+                            pulseSyncResourceResolvers.set(this, resolve);
+                        }
+                        window.pulsesyncApi?.registerNativeResourceResolver?.(resolve, this);
+                    }
+                    // for PulseSync: END reuse the native resource owner for page entity session boundaries
                     if (this.shared.has(t)) return this.shared.get(t);
                     let e = this.bindings[t];
                     if (void 0 === e) throw new a(t);

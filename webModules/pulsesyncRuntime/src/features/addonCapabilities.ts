@@ -9,6 +9,7 @@ import type {
 } from '@pulsesync/yamusic-types';
 import { cloneValue, getPlayerInstance } from '../core/values';
 import { callWithPlayer } from './player';
+import { copyNativeResourceData } from './resourceData';
 
 type PageEntityType = 'album' | 'playlist' | 'artist';
 
@@ -28,15 +29,26 @@ type ArtistBriefResolver = {
     resolve: () => Promise<unknown>;
 };
 
+export type PageEntityRequest = { session: number; route?: number };
+type ArtistBriefCacheEntry = { entity: unknown; bytes: number };
+
 const PAGE_ENTITY_TYPES = new Set<PageEntityType>(['album', 'playlist', 'artist']);
 const trackReplacements = new Map<string, TrackReplacement>();
 const pageEntityListeners = new Set<(snapshot: PageEntitySnapshot) => void>();
-const artistBriefCache = new Map<string, unknown>();
+const ARTIST_BRIEF_CACHE_LIMIT = 16;
+const ARTIST_BRIEF_CACHE_BYTES = 4 * 1024 * 1024;
+const ARTIST_BRIEF_ENTRY_BYTES = 2 * 1024 * 1024;
+const artistBriefCache = new Map<string, ArtistBriefCacheEntry>();
+let artistBriefCacheBytes = 0;
 const pendingArtistBriefRequests = new Map<string, Promise<void>>();
 
 let pageEntityRevision = 0;
 let lastPageEntity: PageEntitySnapshot | undefined;
 let artistBriefResolver: ArtistBriefResolver | undefined;
+let lastArtistBriefComplete = false;
+let pageEntitySession = 0;
+let pageEntityRoute = 0;
+let pageEntityRouteKey = '';
 
 const routeListeners = new Set<(snapshot: PulseSyncRouteSnapshot) => void>();
 let routeTrackingInstalled = false;
@@ -167,6 +179,8 @@ function routeKey(snapshot: PulseSyncRouteSnapshot) {
 }
 
 function emitRouteChange() {
+    syncPageEntityRoute();
+
     const snapshot = getRouteSnapshot();
     const nextKey = routeKey(snapshot);
 
@@ -185,6 +199,7 @@ function installRouteTracking() {
 
     routeTrackingInstalled = true;
     lastRouteKey = routeKey(getRouteSnapshot());
+    syncPageEntityRoute();
     window.addEventListener('popstate', emitRouteChange);
     window.addEventListener('hashchange', emitRouteChange);
 
@@ -199,6 +214,8 @@ function installRouteTracking() {
 
         window.history[methodName] = function (this: History, ...args: Parameters<History[typeof methodName]>) {
             const result = Reflect.apply(original, this, args);
+
+            syncPageEntityRoute();
 
             queueMicrotask(emitRouteChange);
 
@@ -252,8 +269,113 @@ function isCurrentPageEntity(type: PageEntityType, entity: unknown) {
     );
 }
 
+function getPageEntityRouteKey() {
+    const [, routeType] = window.location.pathname.split('/');
+    const type = routeType === 'playlists' ? 'playlist' : routeType;
+
+    if (!PAGE_ENTITY_TYPES.has(type as PageEntityType)) {
+        return '';
+    }
+
+    const id = new URLSearchParams(window.location.search).get(type === 'playlist' ? 'playlistUuid' : type + 'Id');
+
+    return id ? type + ':' + id : '';
+}
+
+function releasePageEntity() {
+    lastPageEntity = undefined;
+    artistBriefResolver = undefined;
+    lastArtistBriefComplete = false;
+    pendingArtistBriefRequests.clear();
+}
+
+function syncPageEntityRoute() {
+    const nextKey = getPageEntityRouteKey();
+
+    if (nextKey !== pageEntityRouteKey) {
+        pageEntityRouteKey = nextKey;
+        pageEntityRoute += 1;
+        releasePageEntity();
+    }
+}
+
+export function resetPageEntitySession() {
+    pageEntitySession += 1;
+    pageEntityRoute += 1;
+    releasePageEntity();
+    artistBriefCache.clear();
+    artistBriefCacheBytes = 0;
+}
+
+export function capturePageEntityRequest(type: PageEntityType, id: unknown): PageEntityRequest {
+    installRouteTracking();
+    syncPageEntityRoute();
+
+    return {
+        session: pageEntitySession,
+        route: pageEntityRouteKey === type + ':' + String(id ?? '') ? pageEntityRoute : undefined,
+    };
+}
+
 function getCurrentPageEntity() {
+    syncPageEntityRoute();
+
     return lastPageEntity && isCurrentPageEntity(lastPageEntity.type, lastPageEntity.entity) ? lastPageEntity : null;
+}
+
+function getCachedArtistBrief(artistId: string) {
+    const entry = artistBriefCache.get(artistId);
+
+    if (!entry) {
+        return undefined;
+    }
+
+    artistBriefCache.delete(artistId);
+    artistBriefCache.set(artistId, entry);
+
+    return entry.entity;
+}
+
+function evictArtistBrief(artistId: string) {
+    const entry = artistBriefCache.get(artistId);
+
+    if (!entry) {
+        return;
+    }
+
+    artistBriefCache.delete(artistId);
+    artistBriefCacheBytes -= entry.bytes;
+}
+
+function cacheArtistBrief(artistId: string, entity: unknown) {
+    evictArtistBrief(artistId);
+
+    let data: unknown;
+    let bytes: number;
+
+    try {
+        data = copyNativeResourceData(entity, ARTIST_BRIEF_ENTRY_BYTES);
+        bytes = new TextEncoder().encode(JSON.stringify(data)).byteLength;
+    } catch {
+        // Keep oversized or non-DTO responses on the current page only.
+        return;
+    }
+
+    while (
+        artistBriefCache.size >= ARTIST_BRIEF_CACHE_LIMIT ||
+        artistBriefCacheBytes + bytes > ARTIST_BRIEF_CACHE_BYTES
+    ) {
+        const oldest = artistBriefCache.keys().next().value;
+
+        if (oldest === undefined) {
+            return;
+        }
+
+        evictArtistBrief(oldest);
+    }
+
+    artistBriefCache.set(artistId, { entity: data, bytes });
+    artistBriefCacheBytes += bytes;
 }
 
 function storePageEntity(type: PageEntityType, entity: unknown) {
@@ -269,8 +391,19 @@ export function publishPageEntity(
     entity: unknown,
     resolveArtistBrief?: unknown,
     artistBriefComplete = false,
+    request?: PageEntityRequest,
 ) {
     const type = normalizePageEntityType(typeValue);
+
+    installRouteTracking();
+    syncPageEntityRoute();
+
+    if (
+        request &&
+        (request.session !== pageEntitySession || (request.route !== undefined && request.route !== pageEntityRoute))
+    ) {
+        return getCurrentPageEntity();
+    }
 
     if (!entity || typeof entity !== 'object') {
         throw new TypeError('Page entity is required');
@@ -282,6 +415,7 @@ export function publishPageEntity(
         }
 
         artistBriefResolver = undefined;
+        lastArtistBriefComplete = false;
 
         return storePageEntity(type, entity);
     }
@@ -289,11 +423,34 @@ export function publishPageEntity(
     const artistId = getArtistId(entity);
 
     if (artistBriefComplete && artistId) {
-        artistBriefCache.set(artistId, entity);
+        cacheArtistBrief(artistId, entity);
     }
 
     if (!isCurrentPageEntity(type, entity)) {
         return getCurrentPageEntity();
+    }
+
+    if (artistBriefComplete) {
+        artistBriefResolver = undefined;
+        lastArtistBriefComplete = true;
+
+        return storePageEntity(type, entity);
+    }
+
+    // Do not replace a complete response with a later, partial publication.
+    const current = getCurrentPageEntity();
+
+    if (lastArtistBriefComplete && current?.type === 'artist' && getArtistId(current.entity) === artistId) {
+        return storePageEntity(type, current.entity);
+    }
+
+    const cached = getCachedArtistBrief(artistId);
+
+    if (cached !== undefined) {
+        artistBriefResolver = undefined;
+        lastArtistBriefComplete = true;
+
+        return storePageEntity(type, cached);
     }
 
     if (artistBriefResolver?.artistId !== artistId) {
@@ -304,23 +461,44 @@ export function publishPageEntity(
         artistBriefResolver = { artistId, resolve: resolveArtistBrief as () => Promise<unknown> };
     }
 
-    return storePageEntity(type, artistBriefCache.get(artistId) ?? entity);
+    lastArtistBriefComplete = false;
+
+    return storePageEntity(type, entity);
 }
 
 async function requestArtistBrief() {
     const request = artistBriefResolver;
 
-    if (!request || artistBriefCache.has(request.artistId)) {
+    if (!request || lastArtistBriefComplete) {
         return;
     }
 
     let pending = pendingArtistBriefRequests.get(request.artistId);
 
     if (!pending) {
-        pending = Promise.resolve(request.resolve())
+        const route = pageEntityRoute;
+        const session = pageEntitySession;
+        const work = Promise.resolve()
+            .then(() => {
+                const current = artistBriefResolver;
+
+                if (
+                    route === pageEntityRoute &&
+                    session === pageEntitySession &&
+                    current?.artistId === request.artistId
+                ) {
+                    return current.resolve();
+                }
+            })
             .then(() => undefined)
-            .finally(() => pendingArtistBriefRequests.delete(request.artistId));
-        pendingArtistBriefRequests.set(request.artistId, pending);
+            .finally(() => {
+                if (pendingArtistBriefRequests.get(request.artistId) === work) {
+                    pendingArtistBriefRequests.delete(request.artistId);
+                }
+            });
+
+        pending = work;
+        pendingArtistBriefRequests.set(request.artistId, work);
     }
 
     await pending;

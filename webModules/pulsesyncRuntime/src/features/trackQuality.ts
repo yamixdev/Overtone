@@ -165,8 +165,19 @@ export function buildTrackQualityInfo(
 }
 
 async function readYaspAudioFormat(sourceIndex: string | null) {
+    if (sourceIndex === null) {
+        return null;
+    }
+
     try {
-        return (await window.nativeAudioOutput?.getYaspAudioFormat?.(sourceIndex)) ?? null;
+        const format = await window.nativeAudioOutput?.getYaspAudioFormat?.(sourceIndex);
+
+        // Sonata restarts its source counter on reload, while the main process retains chunk stats.
+        if (typeof format?.updatedAt === 'number' && format.updatedAt < performance.timeOrigin) {
+            return null;
+        }
+
+        return format ?? null;
     } catch (error) {
         console.debug('[PulseSync] Failed to read YASP audio format:', error);
 
@@ -246,8 +257,6 @@ function subscribeToCurrentTrack(
                 publish();
             }
         }
-
-        lastFormatSourceIndex = sourceIndex;
     };
     const requestFormat = () => {
         const revision = ++requestRevision;
@@ -287,6 +296,11 @@ function subscribeToCurrentTrack(
 
             if (--attempts === 0) {
                 clearInterval(retry);
+
+                // Preloaded metadata may arrive after the initial read without a format event.
+                if (current.sourceIndex !== null && !formatsBySource.has(current.sourceIndex)) {
+                    requestFormat();
+                }
             }
         }, 200);
     };
@@ -302,6 +316,7 @@ function subscribeToCurrentTrack(
         }
 
         updateFormat(format);
+        lastFormatSourceIndex = normalizeSourceIndex(format?.sourceIndex);
     });
 
     refresh();

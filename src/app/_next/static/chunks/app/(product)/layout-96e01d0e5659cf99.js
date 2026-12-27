@@ -12411,6 +12411,7 @@
                 getSourceKey(source) {
                     try {
                         const url = new URL(source.src);
+                        // Match the native YASP release comparator: a different query can still unload the same path.
                         return url.origin + url.pathname;
                     } catch {
                         return undefined;
@@ -12445,28 +12446,84 @@
                     t.aborted || this.isPreloadCancellation(r) || e.afterError.promise(new D.LI(i, { code: D.QC.PRE_FETCH, cause: r }));
                 }
                 // for PulseSync: BEGIN preload adjacent sources and clean up cancelled preload runs
+                getActivePreloadedSourceKeys(playback) {
+                    const player = playback.state.currentMediaPlayer.value;
+                    const keys = new Set();
+                    const add = (source) => {
+                        if (!source) return;
+                        const key = this.getSourceKey(source);
+                        if (key) keys.add(key);
+                    };
+                    for (const candidate of [player, player?.currentMediaPlayer, player?.crossOutMediaPlayer, player?.crossInMediaPlayer, player?.preparedPlayback?.player]) {
+                        const src = candidate?.currentAudioElement?.value?.src;
+                        if (src) add({ src });
+                    }
+                    add(player?.preparedPlayback?.source);
+                    add(playback.state.queueState.currentEntity.value?.entity?.mediaSourceData);
+                    return keys;
+                }
+                getAdjacentPreloadedSourceKeys(playback, incoming = []) {
+                    const queue = playback.state.queueState;
+                    const pairs = [queue.currentEntity.value, queue.nextEntity.value, this.getPreviousEntity(playback), ...incoming];
+                    return new Set(pairs.map((pair) => this.getSourceKey(pair?.entity?.mediaSourceData)).filter(Boolean));
+                }
+                releasePreloadedSource(playback, source) {
+                    try {
+                        Promise.resolve(playback.releaseSrc(source)).catch((error) => console.warn('[PulseSync] Failed to release an unused audio preload:', error));
+                    } catch (error) {
+                        console.warn('[PulseSync] Failed to release an unused audio preload:', error);
+                    }
+                }
+                beginPreloadedSource(lease, source) {
+                    const key = this.getSourceKey(source);
+                    if (!key) return;
+                    lease.key = key;
+                    let owners = this.pendingPreloadSources.get(key);
+                    if (!owners) this.pendingPreloadSources.set(key, (owners = new Set()));
+                    owners.add(lease);
+                }
+                finishPreloadedSource(playback, lease, source, loaded) {
+                    const key = lease.key;
+                    if (!key) return;
+                    const owners = this.pendingPreloadSources.get(key);
+                    owners?.delete(lease);
+                    if (owners && !owners.size) this.pendingPreloadSources.delete(key);
+                    if (loaded && !lease.signal.aborted) {
+                        this.rememberPreloadedSrc(source);
+                        return;
+                    }
+                    // Release only this cancelled source, never the active/newer
+                    // lease or an already prepared handoff sharing YASP's URL path.
+                    if (this.getActivePreloadedSourceKeys(playback).has(key)) return;
+                    if (owners && Array.from(owners).some((owner) => !owner.signal.aborted)) return;
+                    if (this.preloadedSrcArray.some((entry) => this.getSourceKey(entry) === key)) return;
+                    if (loaded && this.isGaplessEnabled() && this.getAdjacentPreloadedSourceKeys(playback).has(key)) {
+                        this.rememberPreloadedSrc(source);
+                        return;
+                    }
+                    this.releasePreloadedSource(playback, source);
+                }
                 preloadSources(e, t, a, r) {
                     return 0 === a.length
                         ? Promise.resolve()
                         : (rE(r),
                           Promise.allSettled(
-                              a.slice(0, this.config.entitiesToPreloadSourceCount + (this.isGaplessEnabled() ? 1 : 0)).map(
-                                  (a) => (
-                                      rE(r),
-                                      e
-                                          .preloadSrc({ entity: a.entity, bufferGoal: this.config.bufferGoal, positionSec: a.positionSec })
-                                          .then(() => {
-                                              if (this.isGaplessEnabled()) {
-                                                  this.rememberPreloadedSrc(a.entity.mediaSourceData);
-                                                  if (r.aborted) this.releaseAllPreloadedSrc(e);
-                                              }
-                                              (rE(r), !this.isGaplessEnabled() && this.preloadedSrcArray.push(structuredClone(a.entity.mediaSourceData)));
-                                          })
-                                          .catch((e) => {
-                                              this.reportPrefetchError(t, r, a.entity, e, 'Preload source error');
-                                          })
-                                  ),
-                              ),
+                              a.slice(0, this.config.entitiesToPreloadSourceCount + (this.isGaplessEnabled() ? 1 : 0)).map((a) => {
+                                  rE(r);
+                                  const lease = { signal: r, key: null };
+                                  return e
+                                      .preloadSrc({
+                                          entity: a.entity,
+                                          bufferGoal: this.config.bufferGoal,
+                                          positionSec: a.positionSec,
+                                          signal: r,
+                                          onPreloadStart: (source) => this.beginPreloadedSource(lease, source),
+                                          onPreloadFinish: (source, loaded) => this.finishPreloadedSource(e, lease, source, loaded),
+                                      })
+                                      .catch((error) => {
+                                          this.reportPrefetchError(t, r, a.entity, error, 'Preload source error');
+                                      });
+                              }),
                           ).then(() => Promise.resolve()));
                 }
                 // for PulseSync: END preload adjacent sources and clean up cancelled preload runs
@@ -12524,33 +12581,29 @@
                     // for PulseSync: END include the previous track in adjacent source preloads
                     return { contextEntiyPairsToPreload: i, entitiesToPreloadStrmUrl: s };
                 }
+                // for PulseSync: BEGIN stop eviction once the available preload entries are exhausted
                 releaseRedundantPreloadedSrc(e, t) {
-                    if (!(this.preloadedSrcArray.length + t <= this.config.preloadedSourcesMaxCount))
-                        for (; this.preloadedSrcArray.length + t !== this.config.preloadedSourcesMaxCount;) {
-                            let t = this.preloadedSrcArray.shift();
-                            t && e.releaseSrc(t);
-                        }
+                    while (this.preloadedSrcArray.length && this.preloadedSrcArray.length + t > this.config.preloadedSourcesMaxCount) {
+                        this.releasePreloadedSource(e, this.preloadedSrcArray.shift());
+                    }
                 }
+                // for PulseSync: END stop eviction once the available preload entries are exhausted
                 // for PulseSync: BEGIN retain current, adjacent and incoming sources during preload cleanup
                 releaseAllPreloadedSrc(e, incoming = [], keepAdjacent = true) {
                     if (this.isGaplessEnabled()) {
-                        const queue = e.state.queueState;
-                        const retained = keepAdjacent ? [queue.currentEntity.value, queue.nextEntity.value, this.getPreviousEntity(e), ...incoming] : [];
-                        const sources = retained.map((pair) => pair?.entity.mediaSourceData).filter(Boolean);
-                        const currentSource = e.state.currentMediaPlayer.value?.currentAudioElement.value?.src;
-                        if (currentSource) sources.push({ src: currentSource });
-                        const keys = new Set(sources.map((source) => this.getSourceKey(source)).filter(Boolean));
+                        const keys = this.getActivePreloadedSourceKeys(e);
+                        if (keepAdjacent)
+                            for (const key of this.getAdjacentPreloadedSourceKeys(e, incoming)) keys.add(key);
+                        for (const [key, owners] of this.pendingPreloadSources)
+                            if (Array.from(owners).some((owner) => !owner.signal.aborted)) keys.add(key);
                         this.preloadedSrcArray = this.preloadedSrcArray.filter((source) => {
                             if (keys.has(this.getSourceKey(source))) return true;
-                            e.releaseSrc(source).catch((error) => console.warn('[PulseSync] Failed to release an unused audio preload:', error));
+                            this.releasePreloadedSource(e, source);
                             return false;
                         });
                         return;
                     }
-                    for (; this.preloadedSrcArray.length;) {
-                        let t = this.preloadedSrcArray.shift();
-                        t && e.releaseSrc(t);
-                    }
+                    for (; this.preloadedSrcArray.length;) this.releasePreloadedSource(e, this.preloadedSrcArray.shift());
                 }
                 // for PulseSync: END retain current, adjacent and incoming sources during preload cleanup
                 constructor({ mediaProvider: e, config: t, mediaConfigController: a, variables: r }) {
@@ -12560,6 +12613,9 @@
                         (0, x._)(this, 'config', void 0),
                         (0, x._)(this, 'mediaConfigController', void 0),
                         (0, x._)(this, 'preloadedSrcArray', []),
+                        // for PulseSync: BEGIN track in-flight source ownership by YASP URL path
+                        (0, x._)(this, 'pendingPreloadSources', new Map()),
+                        // for PulseSync: END track in-flight source ownership by YASP URL path
                         (0, x._)(this, 'activePreloadAbortController', null),
                         (this.variables = { isMediaSourcePreloadEnabled: null != (i = null == r ? void 0 : r.isMediaSourcePreloadEnabled) && i }),
                         (this.mediaProvider = e),

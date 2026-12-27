@@ -1745,33 +1745,50 @@
                     this.hooks.afterMediaSourceContentReload.promise().catch((error) => this.hooks.afterError.promise(error));
                 }
                 // for PulseSync: END invalidate stale play, pause and reload requests across async hooks
-                preloadSrc(e) {
-                    let { entity: t, bufferGoal: r = 2, positionSec: i } = e;
-                    return (
-                        (this.state.preloadingStatus.value = l.PRELOADING_MEDIA_SOURCE_URL),
-                        this.mediaProvider.getMediaSource({ entity: t, disableCache: !1 }).then((e) =>
-                            this.hooks.beforeMediaSourceContentPreload
-                                .promise(t)
-                                .catch((e) => {
-                                    this.hooks.afterError.promise(e);
-                                })
-                                .finally(() =>
-                                    new Promise((t, a) => {
-                                        ((this.state.preloadingStatus.value = l.PRELOADING_MEDIA_SOURCE_CONTENT),
-                                            this.core.preloadSrc({ source: e, bufferGoal: r, positionSec: i }).then(t).catch(a));
-                                    })
-                                        .then(() => {
-                                            this.hooks.afterMediaSourceContentPreload.promise(t).catch((e) => {
-                                                this.hooks.afterError.promise(e);
-                                            });
-                                        })
-                                        .finally(() => {
-                                            this.state.preloadingStatus.value = l.IDLE;
-                                        }),
-                                ),
-                        )
-                    );
+                // for PulseSync: BEGIN cancel stale source preloads before allocation and report exact completion
+                async preloadSrc(e) {
+                    let { entity: t, bufferGoal: r = 2, positionSec: i, signal, onPreloadStart, onPreloadFinish } = e;
+                    if (signal?.aborted) return;
+                    const owner = {};
+                    this.pulseSyncPreloadStatusOwner = owner;
+                    this.state.preloadingStatus.value = l.PRELOADING_MEDIA_SOURCE_URL;
+                    let startedSource;
+                    let loaded = false;
+                    try {
+                        const source = await this.mediaProvider.getMediaSource({ entity: t, disableCache: !1 });
+                        if (signal?.aborted) return;
+                        await this.hooks.beforeMediaSourceContentPreload.promise(t).catch((error) => {
+                            this.hooks.afterError.promise(error);
+                        });
+                        if (signal?.aborted) return;
+                        if (this.pulseSyncPreloadStatusOwner === owner) this.state.preloadingStatus.value = l.PRELOADING_MEDIA_SOURCE_CONTENT;
+                        await this.core.preloadSrc({
+                            source,
+                            bufferGoal: r,
+                            positionSec: i,
+                            signal,
+                            onPreloadStart: (started) => {
+                                startedSource = started;
+                                onPreloadStart?.(started);
+                            },
+                        });
+                        loaded = true;
+                        if (!signal?.aborted)
+                            this.hooks.afterMediaSourceContentPreload.promise(t).catch((error) => {
+                                this.hooks.afterError.promise(error);
+                            });
+                    } finally {
+                        try {
+                            if (startedSource) onPreloadFinish?.(startedSource, loaded);
+                        } finally {
+                            if (this.pulseSyncPreloadStatusOwner === owner) {
+                                this.pulseSyncPreloadStatusOwner = null;
+                                this.state.preloadingStatus.value = l.IDLE;
+                            }
+                        }
+                    }
                 }
+                // for PulseSync: END cancel stale source preloads before allocation and report exact completion
                 releaseSrc(e) {
                     return this.core.releaseSrc({ source: e });
                 }
@@ -2298,6 +2315,7 @@
                 preloadSrc(e) {
                     // for PulseSync: BEGIN prepare standby playback at the planned crossfade position
                     return this.currentMediaPlayer.preloadSrc(e).then(async () => {
+                        if (e.signal?.aborted) return;
                         const next = this.nextContextEntityPair;
                         if (!next || next.entity !== e.entity || !this.isGaplessEnabled() || this.isCrossfadeActive() || this.pendingGaplessPlay) return;
                         const canCross =
@@ -2899,18 +2917,20 @@
                             : Promise.resolve()
                         : Promise.reject(new j());
                 }
+                // for PulseSync: BEGIN forward preload cancellation and ownership through the media controller
                 preloadSrc(e) {
-                    let { entity: t, bufferGoal: r, positionSec: i } = e,
+                    let { entity: t, signal } = e,
                         a = this.getMediaPlayerForEntity(t);
-                    return a && et(a)
+                    return !signal?.aborted && a && et(a)
                         ? this.hooks.beforeEntityPreloadProcessStart
                               .promise(t)
-                              .catch((e) => {
-                                  this.hooks.afterError.promise(e);
+                              .catch((error) => {
+                                  this.hooks.afterError.promise(error);
                               })
-                              .finally(() => a.preloadSrc({ entity: t, bufferGoal: r, positionSec: i }))
+                              .finally(() => (!signal?.aborted ? a.preloadSrc(e) : undefined))
                         : Promise.resolve();
                 }
+                // for PulseSync: END forward preload cancellation and ownership through the media controller
                 applyInitialProgress(e) {
                     if (this.state.status.value !== o.IDLE || !this.queueState.currentEntity.value) return;
                     let t = this.queueState.currentEntity.value;

@@ -533,15 +533,18 @@
                         });
                 }
                 // for PulseSync: END reuse prepared audio, measure startup and defer previous source release
+                // for PulseSync: BEGIN report the exact started YASP preload to its owner
                 preloadSrc(e) {
-                    let { source: t, bufferGoal: r, positionSec: i } = e;
-                    return t.canBePreloaded
-                        ? ((t.positionSec = i),
-                          this.audioElement
-                              .yaspPreloadSrc(t.src, { yaspSourceConfig: { preloadBufferGoal: r, audioDecodingKey: t.key, mirrorUrls: t.mirrorUrls } })
-                              .then(() => Promise.resolve()))
-                        : Promise.resolve();
+                    let { source: t, bufferGoal: r, positionSec: i, signal, onPreloadStart } = e;
+                    if (signal?.aborted || !t.canBePreloaded) return Promise.resolve();
+                    t.positionSec = i;
+                    const src = t.src;
+                    onPreloadStart?.({ src });
+                    return this.audioElement
+                        .yaspPreloadSrc(src, { yaspSourceConfig: { preloadBufferGoal: r, audioDecodingKey: t.key, mirrorUrls: t.mirrorUrls } })
+                        .then(() => Promise.resolve());
                 }
+                // for PulseSync: END report the exact started YASP preload to its owner
                 releaseSrc(e) {
                     let { source: t } = e;
                     return (

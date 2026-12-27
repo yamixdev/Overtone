@@ -727,15 +727,36 @@ impl Worker {
         {
             return Ok(false);
         }
-        let started = self.shared.started.load(Ordering::Acquire);
-        // SAFETY: stop/reset/prime/start are serialized with all rendering on this thread.
-        let reset = unsafe {
-            if started {
-                self.client().Stop().and_then(|_| self.client().Reset())
-            } else {
-                Ok(())
+        if !self.shared.started.load(Ordering::Acquire) {
+            // start() primes the endpoint once, from the latest requested offset.
+            self.offset = offset;
+            self.start_offset = offset;
+            self.reset_playback();
+            return Ok(true);
+        }
+        // Let a short queue drain into the new PCM position with no device restart.
+        // Keep the reset path for long queues, where the old audio would linger.
+        if self.active {
+            // SAFETY: this is the render thread that owns the initialized client.
+            if let Ok(padding) = unsafe { self.client().GetCurrentPadding() } {
+                let rate = u64::from(self.info.config.rate);
+                if u64::from(padding) * 1000 <= rate * 50 {
+                    self.offset = offset;
+                    self.start_offset = offset;
+                    self.reset_playback();
+                    self.metrics.padding = padding;
+                    self.clock_baseline();
+                    // The audio clock must not count frames from before the seek.
+                    let queued_ticks =
+                        u64::from(padding).saturating_mul(self.metrics.clock_frequency) / rate;
+                    self.metrics.clock_start =
+                        self.metrics.clock_start.saturating_add(queued_ticks);
+                    return Ok(true);
+                }
             }
-        };
+        }
+        // SAFETY: stop/reset/prime/start are serialized with all rendering on this thread.
+        let reset = unsafe { self.client().Stop().and_then(|_| self.client().Reset()) };
         if let Err(error) = reset {
             self.metrics.last_hr = error.code().0;
             return Err(Failure::Error(format!(
@@ -748,13 +769,7 @@ impl Worker {
         self.reset_playback();
         let restart = self.prime().and_then(|_| {
             // SAFETY: the same initialized client was stopped/reset above on this thread.
-            unsafe {
-                if started {
-                    self.client().Start()
-                } else {
-                    Ok(())
-                }
-            }
+            unsafe { self.client().Start() }
         });
         if let Err(error) = restart {
             self.metrics.last_hr = error.code().0;
@@ -763,9 +778,7 @@ impl Worker {
                 devices::hr_text(error.code())
             )));
         }
-        if started {
-            self.clock_baseline();
-        }
+        self.clock_baseline();
         self.metrics.flushes += 1;
         self.metrics.last_hr = 0;
         Ok(true)

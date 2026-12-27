@@ -113,6 +113,9 @@ class YaspWasapiExclusiveStreamSession {
         this.pcmRemainder = Buffer.alloc(0);
         this.decoder = null;
         this.renderer = null;
+        this.closedRendererState = null;
+        this.closedTrackStoreState = null;
+        this.rendererCloseUncertain = false;
         this.rendererCreatedAt = null;
         this.rendererStartedAt = null;
         this.rendererStarted = false;
@@ -567,7 +570,9 @@ class YaspWasapiExclusiveStreamSession {
         this.rendererHealthTimer = null;
         try {
             this.renderer.close();
-        } catch {}
+        } catch {
+            this.rendererCloseUncertain = true;
+        }
         this.log('info', 'YASP WASAPI renderer reset', { signature: this.signature, reason });
         this.renderer = null;
         this.rendererCreatedAt = null;
@@ -1271,6 +1276,7 @@ class YaspWasapiExclusiveStreamSession {
     }
 
     fail(error) {
+        if (this.state === 'closed') return;
         this.error = String(error?.message ?? error);
         this.onError(this.error, this);
         this.close(`error: ${this.error}`);
@@ -1301,18 +1307,44 @@ class YaspWasapiExclusiveStreamSession {
         try {
             this.decoder?.kill('SIGTERM');
         } catch {}
+        this.decoder = null;
+
+        let rendererJoined = !this.rendererCloseUncertain;
         try {
             this.renderer?.close();
-        } catch {}
+        } catch {
+            rendererJoined = false;
+        }
+        if (rendererJoined) {
+            try {
+                this.closedRendererState = this.renderer?.getState?.() ?? null;
+            } catch {}
+        }
+        this.renderer = null;
 
         this.pendingBytes = 0;
         this.pcmCacheBytes = 0;
         this.pcmRemainder = Buffer.alloc(0);
         this.encodedChunkFingerprints.clear();
+        if (rendererJoined) {
+            // The native renderer's close() joins its reader before the final
+            // track store clear can decommit the backing PCM pages.
+            try {
+                this.trackStore?.clear?.();
+                this.closedTrackStoreState = this.trackStore?.getState?.() ?? null;
+            } catch {}
+        }
+        this.trackStore = null;
+
         try {
-            this.trackStore?.clear?.();
-        } catch {}
-        this.emitStateChange();
+            this.emitStateChange();
+        } finally {
+            // Late decoder events and a pending FFmpeg discovery may still
+            // retain the closed session; they must not retain its callbacks.
+            this.onStateChange = noop;
+            this.onError = noop;
+            this.onLog = noop;
+        }
     }
 
     getRendererCadence(rendererState, now = Date.now()) {
@@ -1381,8 +1413,8 @@ class YaspWasapiExclusiveStreamSession {
 
     getState() {
         const now = Date.now();
-        const rendererState = this.renderer?.getState?.() ?? null;
-        const trackStoreState = this.trackStore?.getState?.() ?? null;
+        const rendererState = this.renderer?.getState?.() ?? this.closedRendererState;
+        const trackStoreState = this.trackStore?.getState?.() ?? this.closedTrackStoreState;
         const pendingBytes = trackStoreState ? Math.max((Number(trackStoreState.encodedBytes) || 0) - this.decoderEncodedBytes, 0) : this.pendingBytes;
         const nativeSourceByteOffset = normalizeFiniteNumber(rendererState?.pcmSourceByteOffset);
         const nativeSourceAvailableBytes = normalizeFiniteNumber(rendererState?.pcmSourceAvailableBytes, 0);

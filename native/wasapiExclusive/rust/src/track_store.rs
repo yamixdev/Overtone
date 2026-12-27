@@ -10,13 +10,14 @@ use std::{
     },
 };
 use windows_sys::Win32::System::Memory::{
-    VirtualAlloc, VirtualFree, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE,
+    VirtualAlloc, VirtualFree, MEM_COMMIT, MEM_DECOMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE,
 };
 
 #[derive(Default, Clone, Copy)]
 pub struct PcmState {
     pub max_bytes: usize,
     pub bytes: usize,
+    pub committed_bytes: usize,
     pub pages: usize,
     pub received: u64,
     pub rejected: u64,
@@ -125,7 +126,19 @@ impl PcmStore {
     fn clear(&self) -> usize {
         let _writer = self.writer.lock().unwrap();
         let _generation = self.generation.write().unwrap();
-        self.published.swap(0, Ordering::AcqRel)
+        let published = self.published.swap(0, Ordering::AcqRel);
+        let committed = self.committed.load(Ordering::Acquire);
+        // SAFETY: the writer and exclusive generation locks exclude all
+        // readers and writers from the mapping. Retain the reservation so an
+        // explicit reuse can commit pages again. On OS failure retain the
+        // original committed counter and release the mapping on final Drop.
+        if self.address != 0
+            && committed != 0
+            && unsafe { VirtualFree(self.address as *mut _, committed, MEM_DECOMMIT) } != 0
+        {
+            self.committed.store(0, Ordering::Release);
+        }
+        published
     }
 
     pub fn state(&self) -> PcmState {
@@ -133,6 +146,7 @@ impl PcmStore {
         PcmState {
             max_bytes: self.max_bytes,
             bytes,
+            committed_bytes: self.committed.load(Ordering::Acquire),
             pages: bytes.div_ceil(self.page_size),
             received: self.received.load(Ordering::Relaxed),
             rejected: self.rejected.load(Ordering::Relaxed),
@@ -345,7 +359,7 @@ impl YaspTrackStore {
     pub fn get_state(&self) -> Value {
         let pcm = self.pcm.state();
         json!({"backend":"native-paged-track-store","pageSize":self.page_size,"maxEncodedBytes":self.max_encoded,"maxPcmBytes":pcm.max_bytes,
-            "encodedBytes":self.encoded_bytes,"encodedPages":self.pages.len(),"encodedChunkCount":self.chunks.len(),"pcmBytes":pcm.bytes,"pcmPages":pcm.pages,
+            "encodedBytes":self.encoded_bytes,"encodedPages":self.pages.len(),"encodedChunkCount":self.chunks.len(),"pcmBytes":pcm.bytes,"pcmCommittedBytes":pcm.committed_bytes,"pcmPages":pcm.pages,
             "totalEncodedReceivedBytes":self.encoded_received,"totalPcmReceivedBytes":pcm.received,"rejectedEncodedBytes":self.encoded_rejected,
             "rejectedPcmBytes":pcm.rejected,"outOfOrderChunks":self.out_of_order,"lastAppendSequence":self.last_sequence})
     }

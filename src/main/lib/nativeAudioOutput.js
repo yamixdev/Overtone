@@ -179,43 +179,48 @@ const getFfmpegPathForNativeAudio = async () => {
     return updater.ensureInstalled();
 };
 
+const createWasapiExclusiveOutputCallbacks = (signature, preloadIdentity) => ({
+    onStateChange: (sessionState) => {
+        if (sessionState?.state === 'running') {
+            if (preloadIdentity) {
+                consumeYaspPreloadedStream(preloadIdentity);
+            }
+            lastWasapiExclusiveOutputError = null;
+            lastWasapiExclusiveOutputSkipReason = null;
+            if (lastFailedWasapiExclusiveOutputSignature === signature) {
+                lastFailedWasapiExclusiveOutputSignature = null;
+                lastFailedWasapiExclusiveOutputAt = 0;
+                lastFailedWasapiExclusiveOutputPermanent = false;
+            }
+        }
+        emitWasapiExclusiveOutputStateChanged();
+    },
+    onError: (error, session) => {
+        lastWasapiExclusiveOutputError = String(error?.message ?? error);
+        lastFailedWasapiExclusiveOutputSignature = session?.signature ?? signature;
+        lastFailedWasapiExclusiveOutputAt = Date.now();
+        lastFailedWasapiExclusiveOutputPermanent = isPermanentWasapiExclusiveFailure(error);
+        logger.error('YASP WASAPI exclusive native-module session failed:', lastWasapiExclusiveOutputError);
+        if (wasapiExclusiveOutputSession === session) {
+            session.close('native session error: ' + lastWasapiExclusiveOutputError);
+            wasapiExclusiveOutputSession = null;
+            emitWasapiExclusiveOutputStateChanged();
+        }
+    },
+    onLog: (level, message, payload) => {
+        const logFn = typeof logger?.[level] === 'function' ? logger[level].bind(logger) : logger.info.bind(logger);
+        logFn(message, payload);
+    },
+});
+
 const createWasapiExclusiveOutputSession = (sessionOptions) => {
     const wasapiExclusive = getWasapiExclusiveModule();
     if (typeof wasapiExclusive?.createYaspStreamSession === 'function') {
         return wasapiExclusive.createYaspStreamSession({
             ...sessionOptions,
             getFfmpegPath: getFfmpegPathForNativeAudio,
-            onStateChange: (sessionState) => {
-                if (sessionState?.state === 'running') {
-                    if (sessionOptions.preloadIdentity) {
-                        consumeYaspPreloadedStream(sessionOptions.preloadIdentity);
-                    }
-                    lastWasapiExclusiveOutputError = null;
-                    lastWasapiExclusiveOutputSkipReason = null;
-                    if (lastFailedWasapiExclusiveOutputSignature === sessionOptions.signature) {
-                        lastFailedWasapiExclusiveOutputSignature = null;
-                        lastFailedWasapiExclusiveOutputAt = 0;
-                        lastFailedWasapiExclusiveOutputPermanent = false;
-                    }
-                }
-                emitWasapiExclusiveOutputStateChanged();
-            },
-            onError: (error, session) => {
-                lastWasapiExclusiveOutputError = String(error?.message ?? error);
-                lastFailedWasapiExclusiveOutputSignature = session?.signature ?? sessionOptions.signature;
-                lastFailedWasapiExclusiveOutputAt = Date.now();
-                lastFailedWasapiExclusiveOutputPermanent = isPermanentWasapiExclusiveFailure(error);
-                logger.error('YASP WASAPI exclusive native-module session failed:', lastWasapiExclusiveOutputError);
-                if (wasapiExclusiveOutputSession === session) {
-                    session.close(`native session error: ${lastWasapiExclusiveOutputError}`);
-                    wasapiExclusiveOutputSession = null;
-                    emitWasapiExclusiveOutputStateChanged();
-                }
-            },
-            onLog: (level, message, payload) => {
-                const logFn = typeof logger?.[level] === 'function' ? logger[level].bind(logger) : logger.info.bind(logger);
-                logFn(message, payload);
-            },
+            // The callbacks must not retain initialChunks through sessionOptions.
+            .../*#__NOINLINE__*/ createWasapiExclusiveOutputCallbacks(sessionOptions.signature, sessionOptions.preloadIdentity),
         });
     }
 

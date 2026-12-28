@@ -462,8 +462,8 @@
                                     ...e,
                                 })
                                 : null,
+                        [b, a, a.coverUri, a.isAvailable, a.isRestrictedByContentSettings, a.isAvailableForInteraction, a.isDisliked, a.title],
                         // for PulseSync: END ignore delayed play-cell rendering for a destroyed Track
-                        [b, a.coverUri, a.isAvailable, a.isRestrictedByContentSettings, a.isAvailableForInteraction, a.isDisliked, a.title],
                     );
                 return (0, i.jsx)(v.C, {
                     className: (0, l.$)(x, { [C().trackWithDots]: h, [C().important]: h }),

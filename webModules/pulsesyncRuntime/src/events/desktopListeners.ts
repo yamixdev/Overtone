@@ -147,4 +147,16 @@ export function registerDesktopListeners(ensureApi: () => PulseSyncApi) {
             bridge.stopPlaybackTransitionGuard();
         }
     });
+
+    // With backgroundThrottling off, document.hidden can stay false in the tray.
+    const desktopWindow = window.musicDesktop?.window;
+    const syncAnimations = () => {
+        const hidden = desktopWindow?.getVisibility?.() === false || document.hidden;
+
+        document.documentElement?.toggleAttribute('data-overtone-window-hidden', hidden);
+    };
+
+    desktopWindow?.onVisibilityChanged?.(syncAnimations);
+    document.addEventListener('visibilitychange', syncAnimations);
+    syncAnimations();
 }

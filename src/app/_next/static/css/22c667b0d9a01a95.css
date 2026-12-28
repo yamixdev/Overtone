@@ -4188,3 +4188,29 @@
     background-color: var(--ym-slider-color-primary-disabled);
 }
 /*for PulseSync: END disabled native slider background color */
+/*for PulseSync: BEGIN pause decorative loops while the main window is hidden */
+html[data-overtone-window-hidden] .PlayingAnimation_root__YrWz7::before,
+html[data-overtone-window-hidden] :is(
+    .PlayButtonWithCover_playButton_loading__bqydK,
+    .VibeButton_button_loading__LYnUR .VibeButton_titleContainer__yrRRu,
+    .PulseSync_castPopoverStatus_shimmer,
+    .PulseSync_castPopoverStatus_refreshing.PulseSync_castPopoverStatus_visible,
+    .PulseSync_castPopoverItemMeta_shimmer,
+    .PulseSync_castPopoverItemRoomText,
+    .Q2vSuggestions_loadingText__BJVPX,
+    ._loading_124nn_30,
+    ._root_active_7jbnn_12,
+    ._root_ltfos_1,
+    .Toastify__spinner,
+    .AiBadge_sparkle__5EMmQ,
+    .LoadingPhrase_root__0ML0A,
+    .WordsCard_badge_loading__pDoTb,
+    .QueryToVibeBase_root_loading__ATBRE .QueryToVibeBase_caption__QUrL9,
+    .RestrictionButton_button_applying___ik5f,
+    .MainSuspenseLoader_icon__MceTD,
+    .PlayButton_root_isLoading__925Sa,
+    .SyncLyricsLoader_element___Luwv
+) {
+    animation-play-state: paused;
+}
+/*for PulseSync: END pause decorative loops while the main window is hidden */

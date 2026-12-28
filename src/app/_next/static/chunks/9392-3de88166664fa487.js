@@ -139,8 +139,8 @@
                         ? 'overtone-native-icon-v1-' + source.slice('/icons/sprite.svg#'.length).replaceAll(' ', '_')
                         : null;
                 const localHref = localId && document.getElementById(localId)?.localName === 'symbol' ? '#' + localId : undefined;
-                // SVG2 href takes precedence; preserve xlinkHref for fallback and theme selectors.
-                return (0, n.jsx)('use', { xlinkHref: source, href: localHref, ref: setUseRef });
+                // React writes attributes in order. Set local href before Blink can fetch the theme-compatible xlinkHref.
+                return (0, n.jsx)('use', { href: localHref, xlinkHref: source, ref: setUseRef });
             }
             // for PulseSync: END document-local native icon sprite
             t.d(s, { t: () => l });

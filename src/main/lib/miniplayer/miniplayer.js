@@ -104,6 +104,7 @@ class MiniPlayer {
             webPreferences: {
                 devTools: true,
                 webSecurity: true,
+                spellcheck: false,
                 nodeIntegration: false,
                 contextIsolation: true,
                 preload: path.join(__dirname, 'preload.js'),

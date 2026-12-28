@@ -53,6 +53,13 @@ logger.log('Application starting...');
 (0, singleInstance_js_1.checkForSingleInstance)();
 (0, handleDeeplink_js_1.handleDeeplinkOnApplicationStartup)();
 
+const disabledFeatures = electron_1.app.commandLine.getSwitchValue('disable-features').split(',').filter(Boolean);
+if (!disabledFeatures.includes('SpareRendererForSitePerProcess')) {
+    disabledFeatures.push('SpareRendererForSitePerProcess');
+    electron_1.app.commandLine.removeSwitch('disable-features');
+    electron_1.app.commandLine.appendSwitch('disable-features', disabledFeatures.join(','));
+}
+
 if (!(store_js_1.getModSettings()?.enableHardwareAcceleration ?? true)) {
     electron_1.app.disableHardwareAcceleration();
 }

@@ -66,6 +66,7 @@ const createWindow = async () => {
             contextIsolation: true,
             autoplayPolicy: 'no-user-gesture-required',
             preload: node_path_1.default.join(__dirname, '..', 'preload.js'),
+            spellcheck: false,
             backgroundThrottling: false,
             zoomFactor: getPreferredScale() / 100,
         },

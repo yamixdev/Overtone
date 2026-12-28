@@ -1895,8 +1895,9 @@
                                 [n, s]
                             );
                         })(R, v),
-                        [M, N] = (0, l.useState)(!1),
+                        // for PulseSync: BEGIN keep only image error state
                         [z, A] = (0, l.useState)(),
+                        // for PulseSync: END keep only image error state
                         P = !w || !!z,
                         L = P ? p : w,
                         D = L,
@@ -1911,25 +1912,36 @@
                     let B = (0, o.c)(() => {
                         (null == E || E(L), j());
                     });
-                    ((0, l.useEffect)(() => {
-                        R.current && M && D && (R.current.src = D);
-                    }, [L, M, D, R]),
-                        (0, l.useEffect)(() => {
-                            N(!0);
-                        }, []),
-                        (0, l.useEffect)(() => {
-                            A(void 0);
-                        }, [w, p]));
+                    // for PulseSync: BEGIN responsive image lifetime
+                    // Blink registers viewport listeners even on images React never commits.
+                    const setResponsiveImage = (0, l.useCallback)((node) => {
+                        const previous = R.current;
+                        R.current = node;
+                        if (node) {
+                            node.setAttribute('srcset', F);
+                            node.src = D;
+                        } else if (previous) {
+                            previous.removeAttribute('src');
+                            previous.removeAttribute('srcset');
+                        }
+                    }, [R, F, D]);
+                    (0, l.useEffect)(() => {
+                        A(void 0);
+                    }, [w, p]);
+                    // for PulseSync: END responsive image lifetime
                     let U = (0, o.c)((e) => {
                         ((p || !I) && A(P ? 'fallback' : 'primary'), null == I || I(e));
                     });
                     return L && 'fallback' !== z
                         ? (0, c.jsx)('img', {
-                              ref: R,
+                              // for PulseSync: BEGIN committed image ref
+                              ref: F ? setResponsiveImage : R,
+                              // for PulseSync: END committed image ref
                               className: (0, r.t)(u.root, u['root_fit_'.concat(f)], { [u.loading]: T, [u.root_withContainPaint]: v }, n),
                               'data-fallback': P || void 0,
-                              src: D,
-                              srcSet: F,
+                              // for PulseSync: BEGIN defer responsive source selection
+                              src: F ? void 0 : D,
+                              // for PulseSync: END defer responsive source selection
                               onError: U,
                               onLoad: B,
                               alt: y,

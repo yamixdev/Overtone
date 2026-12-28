@@ -3,7 +3,9 @@
         "version": "1.8.0",
         "date": "2026-12-28",
         "paragraphs": [
-            "В этом обновлении занялись памятью и стабильностью клиента. Основа по-прежнему Яндекс Музыка 5.133.2; её собственные изменения можно посмотреть на отдельной вкладке.",
+            "Обновили Electron до 45.8.2 и поработали над расходом памяти. В основе по-прежнему Яндекс Музыка 5.133.2. Её изменения можно посмотреть на отдельной вкладке.",
+            "После перехода на другую страницу клиент освобождает обложки и отменяет отложенные действия карточек. Исправили накопление подписок на состояние сети и исчезновение кнопки воспроизведения после обновления списка треков.",
+            "При сворачивании окна приостанавливаются фоновые анимации загрузки, индикатора воспроизведения и меню устройств. В плеере отключили встроенную проверку орфографии.",
             "Иконки интерфейса теперь используют один общий набор вместо множества копий. Исправили удержание компонентов после ухода со страницы и ограничили кэш информации об исполнителях. Это должно уменьшить накопление памяти при долгом использовании клиента.",
             "Если свернуть окно или закрыть его в трей, «Моя волна» перестаёт рисоваться, а через несколько секунд освобождает ресурсы анимации. При возвращении она снова подхватывает текущий трек. Исправили полосу воспроизведения в «Моей волне» и в раскрытом плеере.",
             "Улучшили предзагрузку соседних треков: отменённые операции больше не должны удерживать ненужные данные или освобождать источник, который уже используется плеером. Исправили повторные перемотки и отображение параметров FLAC после предзагрузки и перезапуска окна.",
@@ -14,7 +16,9 @@
             "Добавили диагностику памяти по запросу, чтобы было проще проверить, как клиент ведёт себя после длительной работы. Автоматический сбор в фоне не включён."
         ],
         "paragraphsEn": [
-            "This update focuses on memory usage and client stability. The base is still Yandex Music 5.133.2; its own release notes are available in a separate tab.",
+            "Updated Electron to 45.8.2 and worked on memory usage. The app still uses Yandex Music 5.133.2. Its release notes are available in a separate tab.",
+            "Leaving a page now releases cover images and cancels pending card actions. Fixed network status subscriptions accumulating and the play button disappearing after a track list refresh.",
+            "Minimizing the window pauses loading animations, the playback indicator and animations in the device menu. Disabled the player's built-in spell checker.",
             "Interface icons now share one common set instead of keeping many copies. Fixed components being retained after leaving a page and limited the artist information cache. These changes are intended to reduce memory buildup during long sessions.",
             "When you minimize the window or close it to the tray, My Vibe stops rendering and releases its animation resources after a few seconds. On return, it picks up the current track again. Fixed playback progress in My Vibe and the expanded player.",
             "Improved preloading for adjacent tracks: cancelled operations should no longer retain unnecessary data or release a source already used by the player. Fixed redundant seeks and FLAC format details after preloading and renderer reloads.",

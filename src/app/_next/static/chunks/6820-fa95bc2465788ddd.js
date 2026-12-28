@@ -1643,17 +1643,32 @@
                 updateStatus(t) {
                     ((this.status = tD()), t(this.status));
                 }
+                // for PulseSync: BEGIN stable network status listeners
                 subscribe(t) {
-                    (this.updateStatus(t),
-                        window.addEventListener('online', this.updateStatus.bind(this, t)),
-                        window.addEventListener('offline', this.updateStatus.bind(this, t)));
+                    if (this.listeners.has(t)) return;
+                    const listener = this.updateStatus.bind(this, t);
+                    this.listeners.set(t, listener);
+                    window.addEventListener('online', listener);
+                    window.addEventListener('offline', listener);
+                    try {
+                        listener();
+                    } catch (error) {
+                        this.unsubscribe(t);
+                        throw error;
+                    }
                 }
                 unsubscribe(t) {
-                    (window.removeEventListener('online', this.updateStatus.bind(this, t)), window.removeEventListener('offline', this.updateStatus.bind(this, t)));
+                    const listener = this.listeners.get(t);
+                    if (!listener) return;
+                    window.removeEventListener('online', listener);
+                    window.removeEventListener('offline', listener);
+                    this.listeners.delete(t);
                 }
                 constructor() {
                     (0, u._)(this, 'status', tD());
+                    this.listeners = new Map();
                 }
+                // for PulseSync: END stable network status listeners
             }
             class tx extends R.t {
                 constructor(t, { code: e = 'E_FILE_STORAGE', ...r } = {}) {

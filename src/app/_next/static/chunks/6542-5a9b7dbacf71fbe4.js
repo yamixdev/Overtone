@@ -2176,46 +2176,48 @@
             i.d(e, { h: () => n });
             var a = i(53548),
                 r = i(662);
-            let s = (t) => {
-                    let e,
-                        { callback: i, visibleTime: a, threshold: s } = t;
-                    return (0, r.Gv)(
-                        (t, r) => {
-                            (t.isIntersecting &&
-                                (e = setTimeout(() => {
-                                    (i(), r.disconnect());
-                                }, a)),
-                                t.isIntersecting || clearTimeout(e));
-                        },
-                        { threshold: s },
-                    );
-                },
-                n = (t) => {
-                    let { params: e, isLoaded: i } = t,
-                        r = (0, a.useRef)(null),
-                        n = (0, a.useId)(),
-                        o = (0, a.useMemo)(() => {
-                            if (i) return e.map(s);
-                        }, [i, e]);
-                    return (
-                        (0, a.useEffect)(
-                            () => (
-                                null == o ||
-                                    o.forEach((t) => {
-                                        r.current && t.observe(r.current);
-                                    }),
-                                () => {
-                                    null == o ||
-                                        o.forEach((t) => {
-                                            t.disconnect();
-                                        });
-                                }
-                            ),
-                            [o],
-                        ),
-                        { intersectionPropertyId: n, ref: r }
-                    );
+            // for PulseSync: BEGIN card visibility timer cleanup
+            const observeCard = (target, { callback, visibleTime, threshold }) => {
+                let timer;
+                let disposed = false;
+                const cancel = () => {
+                    clearTimeout(timer);
+                    timer = undefined;
                 };
+                const dispose = () => {
+                    if (disposed) return;
+                    disposed = true;
+                    cancel();
+                    observer.disconnect();
+                };
+                const observer = (0, r.Gv)((entry) => {
+                    if (disposed) return;
+                    if (!entry.isIntersecting || entry.intersectionRatio < threshold) {
+                        cancel();
+                        return;
+                    }
+                    if (timer !== undefined) return;
+                    timer = setTimeout(() => {
+                        if (disposed) return;
+                        dispose();
+                        if (target.isConnected) callback();
+                    }, visibleTime);
+                }, { threshold });
+                observer.observe(target);
+                return dispose;
+            };
+            const n = ({ params, isLoaded }) => {
+                const ref = (0, a.useRef)(null);
+                const intersectionPropertyId = (0, a.useId)();
+                (0, a.useLayoutEffect)(() => {
+                    const target = ref.current;
+                    if (!isLoaded || !target) return;
+                    const cleanups = params.map((param) => observeCard(target, param));
+                    return () => cleanups.forEach((cleanup) => cleanup());
+                }, [isLoaded, params]);
+                return { intersectionPropertyId, ref };
+            };
+            // for PulseSync: END card visibility timer cleanup
         },
         64207: (t, e, i) => {
             'use strict';

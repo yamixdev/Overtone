@@ -828,7 +828,6 @@
             });
             var q = r(93317);
             // for PulseSync: BEGIN track collection loads across navigation
-            const collectionLoads = new WeakMap();
             const CollectionShimmer = r(1952);
             // for PulseSync: END track collection loads across navigation
             let J = (e) => {
@@ -903,31 +902,11 @@
                     // for PulseSync: BEGIN fetch collection data after navigation commits
                     const landing = e.landing;
                     (0, l.useEffect)(() => {
-                        const load = collectionLoads.get(landing) ?? { active: false, pending: false };
-                        load.active = true;
-                        collectionLoads.set(landing, load);
-
-                        const resetWhenUnused = () => {
-                            if (!load.active && !load.pending) {
-                                collectionLoads.delete(landing);
-                                landing.reset();
-                            }
-                        };
-
-                        if (!load.pending && landing.isNeededToLoad) {
-                            load.pending = true;
-                            const finish = () => {
-                                load.pending = false;
-                                resetWhenUnused();
-                            };
-                            landing.getSkeleton({ id: _.p.WEB_COLLECTION }, { preloadBlocksCount: 2, withWizardRefresh: !0 }).then(finish, finish);
+                        if (landing.isNeededToLoad) {
+                            void landing.getSkeleton({ id: _.p.WEB_COLLECTION }, { preloadBlocksCount: 2, preloadActiveTab: true, withWizardRefresh: true });
                             void r.getData();
                         }
-
-                        return () => {
-                            load.active = false;
-                            resetWhenUnused();
-                        };
+                        return () => landing.reset();
                     }, [landing, r]);
                     // for PulseSync: END fetch collection data after navigation commits
                     (0, L.J)(e.landing.isResolved);

@@ -1878,8 +1878,14 @@
                     let z = (0, x.c)(() => {
                         if (I.landing.isLoaded) return I.landing.getSkeleton({ id: C.p.CONCERTS }, { preloadBlocksCount: 2, withWizardRefresh: !0 });
                     });
-                    return (I.landing.isNeededToLoad && (0, a.use)(I.landing.getSkeleton({ id: C.p.CONCERTS }, { preloadBlocksCount: 2, withWizardRefresh: !0 })),
-                    I.landing.isRejected)
+                    // for PulseSync: BEGIN open concerts after location selection without waiting for recommendations
+                    (0, a.useEffect)(() => {
+                        if (I.landing.isNeededToLoad) {
+                            void I.landing.getSkeleton({ id: C.p.CONCERTS }, { preloadBlocksCount: 2, preloadActiveTab: true, withWizardRefresh: true });
+                        }
+                    }, [I.landing]);
+                    // for PulseSync: END open concerts after location selection without waiting for recommendations
+                    return I.landing.isRejected
                         ? (0, r.jsx)(H.SomethingWentWrong, {})
                         : (0, r.jsxs)(r.Fragment, {
                               children: [

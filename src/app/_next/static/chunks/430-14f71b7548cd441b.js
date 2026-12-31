@@ -6719,9 +6719,56 @@
                 iM = a(8990),
                 iD = a(14431),
                 iU = a.n(iD);
+            // for PulseSync: BEGIN warm only the intended desktop sidebar route
+            function SidebarLink({ href, target, ...props }) {
+                const router = (0, v.useRouter)();
+                const intent = (0, g.useMemo)(() => {
+                    let timer, warmed = false;
+                    const cancel = () => {
+                        clearTimeout(timer);
+                        timer = undefined;
+                    };
+                    const warm = () => {
+                        cancel();
+                        if (warmed || document.hidden || navigator.connection?.saveData) return;
+                        if (target && target !== '_self') return;
+                        if (typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//')) return;
+                        router.prefetch(href);
+                        warmed = true;
+                    };
+                    const schedule = () => {
+                        if (!warmed && timer === undefined) timer = setTimeout(warm, 80);
+                    };
+                    const leave = () => {
+                        cancel();
+                        warmed = false;
+                    };
+                    return {
+                        onPointerEnter: (event) => {
+                            if (event.pointerType !== 'touch' && !event.buttons) schedule();
+                        },
+                        onPointerDown: (event) => {
+                            if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) warm();
+                            else cancel();
+                        },
+                        onFocus: (event) => {
+                            if (event.currentTarget.matches(':focus-visible')) schedule();
+                        },
+                        onPointerLeave: leave,
+                        onPointerCancel: leave,
+                        onBlur: leave,
+                    };
+                }, [href, target, router]);
+                (0, g.useEffect)(() => intent.onPointerLeave, [intent]);
+                return (0, m.jsx)(a(12389).default, { ...props, href, target, prefetch: false, ...intent });
+            }
+            const sidebarLink = (0, m.jsx)(SidebarLink, {});
+            // for PulseSync: END warm only the intended desktop sidebar route
             let iz = (e) => {
                     let { children: t, entityUrl: a, ariaLabel: i, ...n } = e;
-                    return a ? (0, m.jsx)(t0.N, { href: a, className: iU().link, 'aria-label': i, ...n, children: t }) : t;
+                    // for PulseSync: BEGIN warm pinned sidebar links on intent
+                    return a ? (0, m.jsx)(t0.N, { component: sidebarLink, href: a, className: iU().link, 'aria-label': i, ...n, children: t }) : t;
+                    // for PulseSync: END warm pinned sidebar links on intent
                 },
                 iW = (e) => {
                     let {
@@ -7888,6 +7935,9 @@
                                                     children: (0, m.jsxs)(t0.N, {
                                                         ref: i ? $ : void 0,
                                                         href: r ? e.path : void 0,
+                                                        // for PulseSync: BEGIN warm available sidebar links on intent
+                                                        component: r ? sidebarLink : void 0,
+                                                        // for PulseSync: END warm available sidebar links on intent
                                                         role: 'link',
                                                         'aria-disabled': !e.isEnabled,
                                                         tabIndex: e.isEnabled ? 0 : -1,

@@ -7296,7 +7296,14 @@
                         ],
                     });
                 }),
-                Q = (0, r.PA)((e) => {
+                // for PulseSync: BEGIN mount tab state only once the initial selection is known
+                Q = (0, r.PA)((props) => {
+                    const { landing } = props;
+                    if (!landing.isLoaded && landing.isEmpty) return null;
+                    return (0, a.jsx)(LandingContent, props);
+                }),
+                LandingContent = (0, r.PA)((e) => {
+                // for PulseSync: END mount tab state only once the initial selection is known
                     var t, i, s, r, c, d, u, v;
                     let {
                             landing: b,
@@ -7329,13 +7336,14 @@
                             ))(b),
                         { experiments: V } = (0, p.g)(),
                         W = V.checkExperiment(h.z.WebNextVirtualSkeleton, 'on') ? G : U,
+                        // for PulseSync: BEGIN select the linked tab as soon as its blocks exist
                         z = (0, l.useMemo)(() => {
-                            var e;
-                            if (!b.isLoaded) return null;
-                            let t = D.get(C.K.TAB),
-                                i = null == (e = b.tabs.data) ? void 0 : e.findIndex((e) => e.meta.id === t);
-                            return 'number' == typeof i && i >= 0 ? i : null;
-                        }, [b.isLoaded, b.tabs.data, D]),
+                            const tabId = D.get(C.K.TAB);
+                            if (!tabId) return null;
+                            const index = b.tabs.data?.findIndex((tab) => tab.meta.id === tabId);
+                            return index >= 0 ? index : null;
+                        }, [b.tabs.data, D]),
+                        // for PulseSync: END select the linked tab as soon as its blocks exist
                         K = (0, _.zb)(null != (u = null != z ? z : null == (t = b.meta) ? void 0 : t.selectedTabIndex) ? u : 0),
                         Y = null != (v = null == (i = b.tabs.data) ? void 0 : i.findIndex((e) => e.blocks.length > 0)) ? v : -1,
                         F = (null == (r = b.tabs.data) || null == (s = r[K.value]) ? void 0 : s.blocks.length) ? K.value : Y,

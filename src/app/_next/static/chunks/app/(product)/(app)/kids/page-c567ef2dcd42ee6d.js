@@ -427,8 +427,12 @@
                     D = (0, m.c)(() => {
                         if (e.landing.isLoaded) return e.landing.getSkeleton({ id: u.p.KIDS }, { preloadBlocksCount: 2, withWizardRefresh: !0 });
                     });
+                // for PulseSync: BEGIN open the catalog before loading its recommendations
+                (0, s.useEffect)(() => {
+                    if (e.landing.isNeededToLoad) void e.landing.getSkeleton({ id: u.p.KIDS }, { preloadBlocksCount: 2, preloadActiveTab: true, withWizardRefresh: true });
+                }, [e.landing]);
+                // for PulseSync: END open the catalog before loading its recommendations
                 return (
-                    e.landing.isNeededToLoad && (0, s.use)(e.landing.getSkeleton({ id: u.p.KIDS }, { preloadBlocksCount: 2, withWizardRefresh: !0 })),
                     (0, a.jsxs)(_.a, {
                         shouldTrackIncomingDeeplink: !0,
                         pageId: d.AppScreen.Kids,

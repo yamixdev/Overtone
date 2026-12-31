@@ -26,6 +26,47 @@ await window.pulsesyncApi.getMemoryDiagnostics()
 
 `null` в метрике означает, что она недоступна на данной платформе или не прочиталась. Показатель `sampledAt` фиксирует время части замера, сбор не атомарен.
 
+## Короткий замер при навигации
+
+В основном окне открой DevTools → Console и выполни блок целиком. Первые 30 секунд переходи между страницами, следующие 30 секунд оставь приложение в покое на исходной странице. Дождись JSON и скопируй результат через контекстное меню. Повтори на второй сборке с тем же маршрутом. Во время этого замера не загружай снимки кучи.
+
+```javascript
+await (async () => {
+    const rows = [];
+    const start = performance.now();
+    const readListeners = getEventListeners;
+    for (let i = 0; i <= 60; i++) {
+        if (i) await new Promise(resolve => setTimeout(resolve, 1000));
+        const { runtime, desktop } = await window.pulsesyncApi.getMemoryDiagnostics();
+        const renderer = desktop?.renderer;
+        const processes = desktop?.main?.appMetrics?.processes ?? [];
+        const ui = processes.find(p => p.pid === renderer?.pid);
+        const gpu = processes.find(p => p.type === 'GPU');
+        const images = desktop?.rendererResourceUsageBytes?.images;
+        const { online, offline } = readListeners(window);
+        rows.push({
+            ms: Math.round(performance.now() - start),
+            pid: renderer?.pid, uiMiB: ui?.memory.workingSetSizeMiB,
+            peakMiB: ui?.memory.peakWorkingSetSizeMiB, gpuMiB: gpu?.memory.workingSetSizeMiB,
+            heapKiB: renderer?.v8HeapKiB?.usedHeapSize,
+            buffersBytes: renderer?.nodeMemoryBytes?.arrayBuffers,
+            imageBytes: images?.size, liveImageBytes: images?.liveSize,
+            responsive: document.querySelectorAll('img[srcset]').length,
+            localIcons: document.querySelectorAll('use[href^="#overtone-native-icon-v1-"]').length,
+            symbols: runtime.nativeSpriteSymbols,
+            online: online?.length ?? 0, offline: offline?.length ?? 0,
+        });
+    }
+    return JSON.stringify(rows);
+})()
+```
+
+Счётчики DOM охватывают только подключённые элементы основного документа. Число локальных иконок само по себе не исключает загрузку внешнего SVG. Пик относится ко всему времени жизни PID, а короткий скачок может попасть между замерами. Размеры [кэшей Blink](https://www.electronjs.org/docs/latest/api/web-frame#webframegetresourceusage) и рабочий набор процесса GPU не показывают полный объём декодированных изображений или видеопамяти.
+
+Для отдельного прогона открой [Protocol Monitor](https://developer.chrome.com/docs/devtools/protocol-monitor) для основного окна. Отправь `Performance.enable`, затем `Performance.getMetrics` до навигации, на пике и после покоя. В конце отправь `Performance.disable`. Сравни `Documents`, `Frames`, `Nodes` и `ArrayBufferContents`. Последний показывает количество нативных объектов Blink. `buffersBytes` измеряет байты в другом наборе буферов.
+
+В отдельном прогоне сделай три снимка кучи в тех же точках. Сравни `SVGDocumentResource`, пути от `MediaQueryMatcher` к отсоединённым `img` и пути от MobX `Reaction` к старым React Fiber. Для последнего снимка дай отработать отложенной очистке наблюдателей хотя бы 30 секунд. Проверяй удержание одних и тех же объектов по ID и цепочкам ссылок.
+
 ## Сравнение до и после
 
 1. Сравнить **одинаковые** установки базы Yandex Music 5.133.2 с одной и той же версией Electron, аккаунтом, настройками качества звука, аудиоустройством и набором дополнений/тем. Не смешивать запуск/установщик/DevTools с рабочими процессами. До и после собрать внешние счётчики Windows; предыдущее приложение не содержит нового API, поэтому сопоставлять его внутренние счётчики только там, где они уже существовали.

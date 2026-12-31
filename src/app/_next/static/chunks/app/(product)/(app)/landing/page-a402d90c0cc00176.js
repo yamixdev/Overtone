@@ -355,6 +355,9 @@
                 w = a(16689),
                 j = a(58857),
                 L = a.n(j);
+            // for PulseSync: BEGIN reuse the native loading placeholder
+            const LandingShimmer = a(1952);
+            // for PulseSync: END reuse the native loading placeholder
             let T = (0, s.PA)((e) => {
                 let { skeleton: t } = e,
                     { landing: a } = (0, n.g)(),
@@ -364,9 +367,14 @@
                 let A = (0, _.c)(() => {
                     if (a.isLoaded) return a.getSkeleton({ id: a.id || t }, { preloadBlocksCount: 2, withWizardRefresh: !0 });
                 });
-                if ((a.isNeededToLoad && (0, i.use)(a.getSkeleton({ id: t }, { preloadBlocksCount: 2, withWizardRefresh: !0 })), a.isRejected))
-                    return (0, l.jsx)(f.SomethingWentWrong, {});
-                let j = !E(a.id) && r.canBack;
+                // for PulseSync: BEGIN open the landing while its title and blocks load
+                (0, i.useEffect)(() => {
+                    if (a.isNeededToLoad) void a.getSkeleton({ id: t }, { preloadBlocksCount: 2, preloadActiveTab: true, withWizardRefresh: true });
+                }, [a, t]);
+                if (a.isRejected) return (0, l.jsx)(f.SomethingWentWrong, {});
+                const loadingTitle = !a.isLoaded && a.isEmpty;
+                let j = !E(loadingTitle ? t : a.id) && r.canBack;
+                // for PulseSync: END open the landing while its title and blocks load
                 return (0, l.jsxs)(c.a, {
                     shouldTrackIncomingDeeplink: !0,
                     pageId: d.AppScreen.DynamicScreen,
@@ -394,7 +402,9 @@
                                                 size: 'xl',
                                                 className: L().title,
                                                 'data-test-id': u.Xk.landing.LANDING_PAGE_HEADER,
-                                                children: a.title,
+                                                // for PulseSync: BEGIN avoid showing the previous landing title
+                                                children: loadingTitle ? (0, l.jsx)(LandingShimmer.W, { isActive: true, width: '12rem', height: '2rem' }) : a.title,
+                                                // for PulseSync: END avoid showing the previous landing title
                                             }),
                                         ],
                                     }),

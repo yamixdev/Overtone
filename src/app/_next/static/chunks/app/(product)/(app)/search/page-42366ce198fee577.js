@@ -4820,12 +4820,15 @@
                         en = (0, b.c)(() => {
                             if (R.landing.isLoaded) return R.landing.getSkeleton({ id: x.p.SEARCH }, { preloadBlocksCount: 2, withWizardRefresh: !0 });
                         });
+                    // for PulseSync: BEGIN make the search input available before loading suggestions
+                    (0, o.useEffect)(() => {
+                        if (O.isAuthorized && !Y && R.landing.isNeededToLoad) {
+                            void R.landing.getSkeleton({ id: x.p.SEARCH }, { preloadBlocksCount: 2, preloadActiveTab: true, withWizardRefresh: true });
+                        }
+                    }, [O.isAuthorized, R.landing, Y]);
+                    // for PulseSync: END make the search input available before loading suggestions
                     return (
                         R.isNeededToLoad && Y && (0, o.use)(R.getSearchResults({ text: decodeURIComponent(W), filter: y })),
-                        O.isAuthorized &&
-                            R.landing.isNeededToLoad &&
-                            !Y &&
-                            (0, o.use)(R.landing.getSkeleton({ id: x.p.SEARCH }, { preloadBlocksCount: 2, withWizardRefresh: !0 })),
                         (0, a.jsxs)(m.a, {
                             shouldTrackIncomingDeeplink: !0,
                             pageId: c.AppScreen.SearchScreen,

@@ -3555,16 +3555,20 @@
                     },
                     [],
                 );
+                // for PulseSync: BEGIN scope debounced searches to the active playlist
+                const activeSearch = (0, s.useRef)(null);
                 let E = (0, s.useMemo)(
                         () =>
                             (0, aI.A)((e) => {
+                                if (activeSearch.current !== E) return;
                                 let t = e.trim();
                                 (f.setText(t),
                                     t && (null == v ? void 0 : v.meta) && (f.reset(), f.getTracks({ uid: v.meta.uid, kind: v.meta.kind })),
                                     (t && 0 !== t.length) || (S && (I(!1), v.refreshTracks()), f.setIdleState()));
                             }, 100),
-                        [f, v, S],
+                        [f, v, S, v.uuid],
                     ),
+                    // for PulseSync: END scope debounced searches to the active playlist
                     N = (0, s.useCallback)(
                         async (e) => {
                             if (v.meta) {
@@ -3660,6 +3664,15 @@
                         f.isLoading,
                         null == (d = v.meta) ? void 0 : d.canUserChange,
                     ]);
+                // for PulseSync: BEGIN cancel pending playlist searches on navigation
+                (0, s.useLayoutEffect)(() => {
+                    activeSearch.current = E;
+                    return () => {
+                        activeSearch.current = null;
+                        E.cancel();
+                    };
+                }, [E]);
+                // for PulseSync: END cancel pending playlist searches on navigation
                 return (0, i.jsxs)(i.Fragment, {
                     children: [
                         (0, i.jsx)(aE.D, {
@@ -4140,12 +4153,14 @@
                             }),
                             [B, R, R.isDragAndDropEnabled],
                         ),
-                        ee = (0, s.useCallback)(
-                            (e) => {
-                                R.getTracksByRange(e);
-                            },
-                            [R],
-                        ),
+                        // for PulseSync: BEGIN ignore delayed ranges from discarded playlists
+                        ee = (0, s.useMemo)(() => {
+                            const items = R.items;
+                            return (range) => {
+                                if (items === R.items) R.getTracksByRange(range);
+                            };
+                        }, [R, R.items]),
+                        // for PulseSync: END ignore delayed ranges from discarded playlists
                         et = (0, s.useCallback)(
                             (e) => {
                                 var t;

@@ -498,7 +498,12 @@ function getArtwork(track) {
     const generative = String(track.id ?? '').startsWith('generative');
     const candidates = generative ? [track.imageUrl, track.coverUri] : [track.coverUri, track.imageUrl];
     const album = track.albums?.[0] ?? track.mainAlbum;
-    candidates.push(album?.coverUri, album?.imageUrl);
+    candidates.push(album?.coverUri, album?.imageUrl, track.ogImage, track.cover?.uri, album?.ogImage, album?.cover?.uri);
+
+    const mainAlbum = track.mainAlbum;
+    if (mainAlbum && mainAlbum !== album && album.id != null && String(album.id) === String(mainAlbum.id)) {
+        candidates.push(mainAlbum.coverUri, mainAlbum.imageUrl, mainAlbum.ogImage, mainAlbum.cover?.uri);
+    }
     for (const candidate of candidates) {
         const artwork = normalizeArtworkUri(candidate);
         if (artwork) return artwork;

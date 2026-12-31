@@ -1,5 +1,21 @@
 [
     {
+        "version": "1.8.1",
+        "date": "2026-12-31",
+        "paragraphs": [
+            "Из «Моей волны» теперь быстрее открываются разделы в боковом меню. Например, в поиске сразу можно начать вводить название трека, пока загружаются рекомендации.",
+            "В «Коллекции» и других разделах с вкладками сначала загружаются подборки с открытой вкладки. Если перейти в другой раздел, загрузка прежних подборок остановится.",
+            "Большие плейлисты и фильтры в «Мне нравится» теперь занимают меньше памяти. При быстром переключении между плейлистами результаты поиска из одного списка больше не попадают в другой.",
+            "У некоторых треков в статусе Discord пропадала обложка. Теперь, если основной ссылки на неё нет или она некорректна, Overtone ищет обложку в других данных трека и его альбома."
+        ],
+        "paragraphsEn": [
+            "Sidebar sections now open faster from My Vibe. In Search, you can start typing a track name while recommendations are still loading.",
+            "In Collection and other sections with tabs, the open tab gets priority. Leaving the section cancels pending requests for its recommendations.",
+            "Large playlists and filters in Liked Tracks now use less memory. When you switch playlists quickly, search results from the previous playlist no longer appear in the new one.",
+            "Some tracks were missing artwork in Discord. If the main artwork link is missing or invalid, Overtone now checks other artwork links for the same track and album."
+        ]
+    },
+    {
         "version": "1.8.0",
         "date": "2026-12-28",
         "paragraphs": [

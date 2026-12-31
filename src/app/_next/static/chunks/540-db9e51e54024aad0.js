@@ -4531,7 +4531,15 @@
                         },
                     }))
                     .actions((e) => {
+                        // for PulseSync: BEGIN scope requests to the landing lifetime
+                        let requests = new AbortController();
+                        // for PulseSync: END scope requests to the landing lifetime
                         let t = {
+                            // for PulseSync: BEGIN cancel landing requests on destruction
+                            beforeDestroy() {
+                                requests.abort();
+                            },
+                            // for PulseSync: END cancel landing requests on destruction
                             getBlock: (0, y.L3)(function* (a) {
                                 var i, r, l, s, n, o, d;
                                 let g;
@@ -4540,12 +4548,16 @@
                                     null == (i = a.data) || i.blocks.forEach(t.getBlock);
                                     return;
                                 }
+                                // for PulseSync: BEGIN capture the block request lifetime
+                                const { signal } = requests;
                                 let { landingResource: u, modelActionsLogger: c } = (0, y._$)(e);
+                                // for PulseSync: END capture the block request lifetime
                                 try {
                                     if (((a.loadingState = eo.PENDING), e2(a.type))) {
                                         a.loadingState = eo.RESOLVE;
                                         return;
                                     }
+                                    // for PulseSync: BEGIN cancel obsolete landing blocks
                                     let { concerts: t } = (0, v.M)(e),
                                         i = yield u.getBlock({
                                             source:
@@ -4554,8 +4566,9 @@
                                                 (s = t.concertsLocationForRequest),
                                                 r && ai.has(l) && (null == s ? void 0 : s.length) ? { ...r, locations: s } : r),
                                             type: a.type,
-                                        });
-                                    if (!(0, y._n)(a)) return;
+                                        }, { signal });
+                                    if (signal.aborted || !(0, y._n)(a)) return;
+                                    // for PulseSync: END cancel obsolete landing blocks
                                     switch (((a.loadingState = eo.REJECT), a.type)) {
                                         case ed.t.CLIPS:
                                         case ed.t.ARTIST_CLIPS:
@@ -5092,19 +5105,25 @@
                                     }
                                     a.loadingState = eo.RESOLVE;
                                 } catch (e) {
+                                    // for PulseSync: BEGIN ignore cancelled block errors
+                                    if (signal.aborted) return;
+                                    // for PulseSync: END ignore cancelled block errors
                                     (c.error(e),
                                         (0, y._n)(a) &&
                                             ((a.loadingState = eo.REJECT),
                                             e instanceof K.GX && (e.statusCode === K.X1.NOT_FOUND || e.statusCode === K.X1.BAD_REQUEST) && (a.isNotFound = !0)));
                                 }
                             }),
+                            // for PulseSync: BEGIN cancel obsolete landing tab requests
                             getTabData: (0, y.L3)(function* (t) {
                                 let { landingResource: a, modelActionsLogger: i } = (0, y._$)(e);
+                                const { signal } = requests;
                                 try {
                                     var r;
                                     e.tabs.loadingState = A.G.PENDING;
-                                    let i = yield a.getBlock({ source: t }),
-                                        l = t6(i) || [];
+                                    let i = yield a.getBlock({ source: t }, { signal });
+                                    if (signal.aborted) return;
+                                    let l = t6(i) || [];
                                     (null == (r = e.tabs.data) ||
                                         r.forEach((e, t) => {
                                             let a = l.find((t) => t.title === e.meta.title);
@@ -5112,50 +5131,72 @@
                                         }),
                                         (e.tabs.loadingState = A.G.RESOLVE));
                                 } catch (t) {
+                                    if (signal.aborted) return;
                                     (i.error(t), (e.loadingState = A.G.REJECT));
                                 }
                             }),
-                            async prefetchBlocks(a) {
-                                var i, r, l;
-                                let s = null != a ? a : 0,
-                                    n = [];
-                                ((null == (i = e.meta) ? void 0 : i.source) && n.push(t.getTabData(e.meta.source)),
-                                    null == (r = e.upperBlocks) ||
-                                        r.forEach((e) => {
-                                            s > 0 && ((0, th.v)(e.meta) || e2(e.type)) && (s--, n.push(t.getBlock(e)));
-                                        }),
-                                    null == (l = e.tabs.data) ||
-                                        l.forEach((e) => {
-                                            e.blocks.slice(0, s).forEach((e) => {
-                                                ((0, th.v)(e.meta) || e2(e.type)) && n.push(t.getBlock(e));
-                                            });
-                                        }),
-                                    n.length > 0 && (await Promise.allSettled(n)));
+                            // for PulseSync: END cancel obsolete landing tab requests
+                            // for PulseSync: BEGIN budget catalog preloads for the visible tab
+                            async prefetchBlocks(a, activeTabId) {
+                                let remaining = a ?? 0;
+                                const pending = [];
+                                if (e.meta?.source) pending.push(t.getTabData(e.meta.source));
+                                for (const block of e.upperBlocks ?? []) {
+                                    if (remaining <= 0) break;
+                                    if ((0, th.v)(block.meta) || e2(block.type)) {
+                                        remaining--;
+                                        pending.push(t.getBlock(block));
+                                    }
+                                }
+                                const tabs = e.tabs.data;
+                                if (remaining > 0 && tabs?.length) {
+                                    const linked = activeTabId ? tabs.find((tab) => tab.meta.id === activeTabId) : undefined;
+                                    const selected = linked ?? tabs[e.meta?.selectedTabIndex ?? 0];
+                                    const visible = selected?.blocks.length ? selected : tabs.find((tab) => tab.blocks.length);
+                                    for (const tab of tabs) {
+                                        const preload = activeTabId === undefined || tab === visible;
+                                        for (const block of tab.blocks.slice(0, remaining)) {
+                                            // Local favourites have no source and cannot be loaded by the visibility observer.
+                                            if (e2(block.type) || (preload && (0, th.v)(block.meta))) pending.push(t.getBlock(block));
+                                        }
+                                    }
+                                }
+                                if (pending.length) await Promise.allSettled(pending);
                             },
+                            // for PulseSync: END budget catalog preloads for the visible tab
+                            // for PulseSync: BEGIN discard stale catalog loads after navigation
                             getSkeleton: (0, y.L3)(function* (a, i) {
                                 let { landingResource: r, modelActionsLogger: l } = (0, y._$)(e);
+                                const { signal } = requests;
                                 if (e.loadingState !== A.G.PENDING)
                                     try {
                                         e.loadingState = A.G.PENDING;
                                         let l = !1;
                                         if (null == i ? void 0 : i.withWizardRefresh) {
                                             let { wizard: t } = (0, v.M)(e);
-                                            (yield t.initializeRefresh(), (l = t.showInLandings));
+                                            yield t.initializeRefresh();
+                                            if (signal.aborted) return;
+                                            l = t.showInLandings;
                                         }
-                                        let s = yield r.getSkeleton({ ...a, showWizard: l }),
-                                            n = tO(null == s ? void 0 : s.blocks);
-                                        (n &&
-                                            ((e.id = s.id),
-                                            (e.title = s.title),
-                                            (e.meta = (0, y.wg)(n.meta)),
-                                            (e.upperBlocks = (0, y.wg)(n.upperBlocks)),
-                                            (e.tabs.data = (0, y.wg)(n.tabs.data)),
-                                            yield t.prefetchBlocks(null == i ? void 0 : i.preloadBlocksCount)),
-                                            e.loadingState !== A.G.IDLE && (e.loadingState = A.G.RESOLVE));
+                                        let s = yield r.getSkeleton({ ...a, showWizard: l }, { signal });
+                                        if (signal.aborted) return;
+                                        const n = tO(s?.blocks);
+                                        if (n) {
+                                            e.id = s.id;
+                                            e.title = s.title;
+                                            e.meta = (0, y.wg)(n.meta);
+                                            e.upperBlocks = (0, y.wg)(n.upperBlocks);
+                                            e.tabs.data = (0, y.wg)(n.tabs?.data);
+                                            const tabId = i?.preloadActiveTab ? new URLSearchParams(window.location.search).get('tab') : undefined;
+                                            yield t.prefetchBlocks(i?.preloadBlocksCount, tabId);
+                                        }
+                                        if (!signal.aborted && e.loadingState !== A.G.IDLE) e.loadingState = A.G.RESOLVE;
                                     } catch (t) {
+                                        if (signal.aborted) return;
                                         (l.error(t), e.loadingState !== A.G.IDLE && (e.loadingState = A.G.REJECT));
                                     }
                             }),
+                            // for PulseSync: END discard stale catalog loads after navigation
                             getArtistSkeleton: (0, y.L3)(function* (a, i) {
                                 let { artistsResource: r, modelActionsLogger: l } = (0, y._$)(e);
                                 if (e.loadingState !== A.G.PENDING)
@@ -5195,7 +5236,11 @@
                                     }
                             }),
                             reset() {
+                                // for PulseSync: BEGIN cancel requests when leaving a landing
+                                requests.abort();
+                                requests = new AbortController();
                                 ((e.loadingState = A.G.IDLE), (e.meta = null), e.tabs.reset(), (e.upperBlocks = null));
+                                // for PulseSync: END cancel requests when leaving a landing
                             },
                         };
                         return t;
@@ -5670,17 +5715,24 @@
                         };
                         return t;
                     })
+                    // for PulseSync: BEGIN scope artist info requests
+                    .volatile(() => ({ infoRequest: new AbortController() }))
+                    // for PulseSync: END scope artist info requests
                     .actions((e) => ({
+                        // for PulseSync: BEGIN guard artist info and disclaimer requests
                         getInfo: (0, y.L3)(function* (t) {
                             let { artistId: a, preloadedArtist: i } = t,
                                 { artistsResource: r, modelActionsLogger: l } = (0, y._$)(e);
-                            if (((e.id = a), e.infoLoadingState.loadingState !== A.G.PENDING))
+                            const { signal } = e.infoRequest;
+                            if (e.infoLoadingState.loadingState !== A.G.PENDING)
                                 try {
                                     var s, n, o, d, g, u, c;
                                     let t;
+                                    e.id = a;
                                     e.infoLoadingState.loadingState = A.G.PENDING;
                                     let l = i;
-                                    l || (l = yield r.getInfo({ artistId: a }));
+                                    l || (l = yield r.getInfo({ artistId: a }, { signal }));
+                                    if (signal.aborted) return;
                                     let { artist: m, deprecation: p } = l;
                                     if (null == p ? void 0 : p.targetArtistId) {
                                         e.deprecationTargetArtistId = p.targetArtistId;
@@ -5705,14 +5757,20 @@
                                         )),
                                         (null == (n = e.meta) || null == (s = n.artist) ? void 0 : s.resolveAllDisclaimers) &&
                                             (yield e.meta.artist.resolveAllDisclaimers()),
-                                        e.infoLoadingState.loadingState !== A.G.IDLE && (e.infoLoadingState.loadingState = A.G.RESOLVE));
+                                        !signal.aborted && e.infoLoadingState.loadingState !== A.G.IDLE && (e.infoLoadingState.loadingState = A.G.RESOLVE));
                                 } catch (t) {
+                                    if (signal.aborted) return;
                                     (l.error(t),
                                         t instanceof K.GX && (e.infoErrorStatusCode = t.statusCode),
                                         e.infoLoadingState.loadingState !== A.G.IDLE && (e.infoLoadingState.loadingState = A.G.REJECT));
                                 }
                         }),
+                        // for PulseSync: END guard artist info and disclaimer requests
                         reset() {
+                            // for PulseSync: BEGIN cancel artist info on reset
+                            e.infoRequest.abort();
+                            e.infoRequest = new AbortController();
+                            // for PulseSync: END cancel artist info on reset
                             ((e.infoLoadingState.loadingState = A.G.IDLE),
                                 e.landing.reset(),
                                 (e.id = null),
@@ -7889,7 +7947,9 @@
                         : [];
                     return { id: e.id, name: e.name, tracks: (0, y.wg)(i) };
                 },
-                sK = y.gK.model('PlaylistFiltersItem', { id: y.gK.string, name: y.gK.string, tracks: y.gK.array(sS) }),
+                // for PulseSync: BEGIN keep filter rows as immutable snapshots
+                sK = y.gK.model('PlaylistFiltersItem', { id: y.gK.string, name: y.gK.string, tracks: y.gK.frozen([]) }),
+                // for PulseSync: END keep filter rows as immutable snapshots
                 sL = y.gK
                     .compose(
                         y.gK.model('PlaylistPageFilters', {
@@ -7917,24 +7977,30 @@
                         return t;
                     })
                     .actions((e) => {
+                        // for PulseSync: BEGIN scope playlist filter requests
+                        let requests = new AbortController();
+                        // for PulseSync: END scope playlist filter requests
                         let t = {
+                            // for PulseSync: BEGIN load only current playlist filter snapshots
                             getFilters: (0, y.L3)(function* () {
                                 var a, i;
                                 let { filtersResource: r, modelActionsLogger: l } = (0, y._$)(e),
                                     { sonataState: s, playlist: n } = (0, v.M)(e);
                                 if (e.isLoading || !(null == (a = n.items) ? void 0 : a.length) || !n.isFiltersAvailable) return;
                                 let o = n.items.map((e) => String((0, F.V)(e.id, e.albumId))) || [];
+                                const { signal } = requests;
                                 try {
                                     e.loadingState = A.G.PENDING;
-                                    let a = yield r.getTracksFilters({ trackIds: o });
+                                    let a = yield r.getTracksFilters({ trackIds: o }, { signal });
+                                    if (signal.aborted) return;
                                     ((e.items = (0, y.wg)(
                                         ((e) => {
-                                            let t = e.filters.map(sI);
+                                            let t = e.filters;
                                             if (t.length < 3) return [];
                                             let a = t.find((e) => e.id === i8.Q.ALL);
                                             if (!a) return [];
-                                            let i = t.filter((e) => e.tracks.length >= 8);
-                                            return i.length < 2 ? [] : [a].concat(i.slice(0, 7));
+                                            let i = t.filter((e) => e.tracks?.length >= 8);
+                                            return i.length < 2 ? [] : [a].concat(i.slice(0, 7)).map(sI);
                                         })(a),
                                     )),
                                         t.setActiveFilter(s.playlistFilter),
@@ -7942,19 +8008,25 @@
                                     let l = null == (i = e.items) ? void 0 : i.find((t) => t.id === e.activeFilter);
                                     (l && (n.setItems(l.tracks), s.setUnloadedEntitiesData(sy(n.items))), (e.loadingState = A.G.RESOLVE));
                                 } catch (t) {
+                                    if (signal.aborted) return;
                                     (l.error(t), (e.loadingState = A.G.REJECT));
                                 }
                             }),
+                            // for PulseSync: END load only current playlist filter snapshots
+                            // for PulseSync: BEGIN discard superseded filter names
                             getFilterName: (0, y.L3)(function* (t) {
                                 let { filtersResource: a, modelActionsLogger: i } = (0, y._$)(e),
                                     { playlist: r } = (0, v.M)(e);
+                                const { signal } = requests;
                                 if (r.isFiltersAvailable)
                                     try {
-                                        e.activeFilterName = (yield a.getFilterName({ filterId: t })).name;
+                                        const result = yield a.getFilterName({ filterId: t }, { signal });
+                                        if (!signal.aborted && (e.activeFilter || i8.Q.ALL) === t) e.activeFilterName = result.name;
                                     } catch (e) {
-                                        i.error(e);
+                                        if (!signal.aborted) i.error(e);
                                     }
                             }),
+                            // for PulseSync: END discard superseded filter names
                             handleFilterClick(a) {
                                 if (!(0, y._n)(e)) return;
                                 let { sonataState: i, playlist: r } = (0, v.M)(e);
@@ -7971,6 +8043,10 @@
                                 (e.activeFilter && (i.setItems(i.initialItems), a.setUnloadedEntitiesData(sy(i.items))), t.reset());
                             },
                             reset() {
+                                // for PulseSync: BEGIN cancel filter requests on reset
+                                requests.abort();
+                                requests = new AbortController();
+                                // for PulseSync: END cancel filter requests on reset
                                 (e.destroyItems([e.items]), (e.loadingState = A.G.IDLE), (e.activeFilter = void 0), (e.activeFilterName = null));
                             },
                         };
@@ -8030,41 +8106,52 @@
                         },
                     }))
                     .actions((e) => {
+                        // for PulseSync: BEGIN scope playlist search requests
+                        let requests = new AbortController();
+                        // for PulseSync: END scope playlist search requests
                         let t = {
+                            // for PulseSync: BEGIN guard playlist search metadata
                             getTracksMeta: (0, y.L3)(function* () {
                                 let { tracksResource: t, modelActionsLogger: a } = (0, y._$)(e),
                                     i = [...(e.playlistTrackIds || [])].concat(e.suggestedTrackIds || []);
+                                const { signal } = requests;
                                 try {
-                                    let a = yield t.getTracksMeta({ trackIds: i, removeDuplicates: !0, withProgress: !0 });
+                                    let a = yield t.getTracksMeta({ trackIds: i, removeDuplicates: !0, withProgress: !0 }, { signal });
+                                    if (signal.aborted) return;
                                     ((e.tracks = (0, y.wg)(null == a ? void 0 : a.map((e) => (0, e5.v)(e)))),
                                         e.loadingState !== A.G.IDLE && (e.loadingState = A.G.RESOLVE));
                                 } catch (e) {
-                                    a.error(e);
+                                    if (!signal.aborted) a.error(e);
                                 }
                                 return null;
                             }),
+                            // for PulseSync: END guard playlist search metadata
+                            // for PulseSync: BEGIN discard cancelled playlist search results
                             getTracks: (0, y.L3)(function* (a) {
                                 let { uid: i, kind: r } = a,
                                     { searchPlaylistResource: l, modelActionsLogger: s } = (0, y._$)(e);
                                 if (e.loadingState === A.G.PENDING || !e.hasText || !(0, y._n)(e)) return;
                                 let { playlist: n } = (0, v.M)(e);
+                                const { signal } = requests;
                                 try {
                                     var o, d;
                                     let a;
                                     e.loadingState = A.G.PENDING;
-                                    let { playlistTrackIds: s = [], suggestedTrackIds: g = [] } = yield l.getTrackIds({ uid: i, kind: r, part: e.text }),
-                                        u =
-                                            ((a = n.items),
-                                            s.map((e) => {
-                                                let t = a.find((t) => String(t.id) === e);
-                                                return (null == t ? void 0 : t.albumId) ? ''.concat(e, ':').concat(t.albumId) : e;
-                                            }));
+                                    let { playlistTrackIds: s = [], suggestedTrackIds: g = [] } = yield l.getTrackIds({ uid: i, kind: r, part: e.text }, { signal });
+                                    if (signal.aborted) return;
+                                    let u =
+                                        ((a = n.items),
+                                        s.map((e) => {
+                                            let t = a.find((t) => String(t.id) === e);
+                                            return (null == t ? void 0 : t.albumId) ? ''.concat(e, ':').concat(t.albumId) : e;
+                                        }));
                                     ((e.playlistTrackIds = (0, y.wg)(u)),
                                         (e.suggestedTrackIds = (0, y.wg)(g)),
                                         ((null == (o = e.playlistTrackIds) ? void 0 : o.length) || 0) + ((null == (d = e.suggestedTrackIds) ? void 0 : d.length) || 0) > 0
                                             ? t.getTracksMeta()
                                             : (e.loadingState = A.G.RESOLVE));
                                 } catch (t) {
+                                    if (signal.aborted) return;
                                     (s.error(t),
                                         t instanceof K.GX &&
                                             (t.statusCode === K.X1.NOT_FOUND || t.statusCode === K.X1.BAD_REQUEST) &&
@@ -8072,10 +8159,15 @@
                                         e.loadingState !== A.G.IDLE && (e.loadingState = A.G.REJECT));
                                 }
                             }),
+                            // for PulseSync: END discard cancelled playlist search results
                             setText(t) {
                                 e.text = t;
                             },
                             setIdleState() {
+                                // for PulseSync: BEGIN cancel cleared playlist search
+                                requests.abort();
+                                requests = new AbortController();
+                                // for PulseSync: END cancel cleared playlist search
                                 e.loadingState = A.G.IDLE;
                             },
                             setAdditionTrackAnimation(t) {
@@ -8099,6 +8191,10 @@
                                 e.additionTrackInProggress = null;
                             },
                             reset() {
+                                // for PulseSync: BEGIN cancel playlist search on reset
+                                requests.abort();
+                                requests = new AbortController();
+                                // for PulseSync: END cancel playlist search on reset
                                 ((e.playlistTrackIds = null),
                                     (e.suggestedTrackIds = null),
                                     (e.additionTrackInProggress = null),
@@ -8117,7 +8213,9 @@
                             items: y.gK.array(sS),
                             errorStatusCode: y.gK.maybeNull(y.gK.number),
                             similarPlaylists: y.gK.array(ew.I),
-                            initialItems: y.gK.array(sS),
+                            // for PulseSync: BEGIN store a plain playlist snapshot for filter reset
+                            initialItems: y.gK.frozen([]),
+                            // for PulseSync: END store a plain playlist snapshot for filter reset
                             shouldShowTrailerOnboarding: y.gK.maybeNull(y.gK.boolean),
                             editorFeature: sb,
                             search: sT,
@@ -8251,6 +8349,9 @@
                         return t;
                     })
                     .actions((e) => {
+                        // for PulseSync: BEGIN scope playlist requests
+                        let requests = new AbortController();
+                        // for PulseSync: END scope playlist requests
                         let t = {
                             afterAttach() {
                                 (0, y.LF)(
@@ -8279,23 +8380,29 @@
                                     }
                                     return r;
                                 })(e.items, { startIndex: r, endIndex: l });
+                                // for PulseSync: BEGIN bind playlist metadata to its pending rows
+                                const { signal } = requests;
+                                const rows = o.map((index) => e.items[index]);
+                                let positions;
+                                const currentIndex = (index, offset) => {
+                                    if (e.items[index] === rows[offset]) return index;
+                                    if (!(0, y._n)(rows[offset])) return;
+                                    positions ??= new Map(e.items.map((row, i) => [row, i]));
+                                    return positions.get(rows[offset]);
+                                };
                                 try {
-                                    let t,
-                                        a =
-                                            ((t = e.items),
-                                            o.map((e) => {
-                                                let a = t[e];
-                                                return (null == a ? void 0 : a.albumId) ? ''.concat(a.id, ':').concat(a.albumId) : String(null == a ? void 0 : a.id);
-                                            }));
+                                    const a = rows.map((row) => (row.albumId ? row.id + ':' + row.albumId : String(row.id)));
                                     if (!a.length) return null;
-                                    o.forEach((t) => {
-                                        let a = e.items[t];
-                                        a && (a.loadingState = A.G.PENDING);
+                                    rows.forEach((row) => {
+                                        row.loadingState = A.G.PENDING;
                                     });
-                                    let i = yield s.getTracksMeta({ trackIds: a, withProgress: !0 });
+                                    let i = yield s.getTracksMeta({ trackIds: a, withProgress: !0 }, { signal });
+                                    if (signal.aborted) return;
                                     o.forEach((t, a) => {
+                                        t = currentIndex(t, a);
+                                        if (t == null || e.items[t].loadingState !== A.G.PENDING) return;
                                         let r = null == i ? void 0 : i[a];
-                                        if (e.items[t] && r) {
+                                        if (r) {
                                             var l, s;
                                             e.items[t] = {
                                                 id: r.id,
@@ -8304,15 +8411,16 @@
                                                 data: (0, e5.v)(r),
                                                 loadingState: A.G.RESOLVE,
                                             };
-                                        }
+                                        } else e.items[t].loadingState = A.G.REJECT;
                                     });
                                 } catch (t) {
+                                    if (signal.aborted) return;
                                     (n.error(t),
-                                        o.forEach((t) => {
-                                            let a = e.items[t];
-                                            a && (a.loadingState = A.G.REJECT);
+                                        rows.forEach((row) => {
+                                            if ((0, y._n)(row) && row.loadingState === A.G.PENDING) row.loadingState = A.G.REJECT;
                                         }));
                                 }
+                                // for PulseSync: END bind playlist metadata to its pending rows
                                 return null;
                             }),
                             updateData: (0, y.L3)(function* (a) {
@@ -8323,7 +8431,8 @@
                                     (e.similarPlaylists = (0, y.wg)(null == (i = a.similarPlaylists) ? void 0 : i.map(sp))),
                                     (e.meta = (0, lR.Z)(a)),
                                     (null == (r = e.meta) ? void 0 : r.isOwnFavouritePlaylist) && (e.meta.visibility = o.settings.userMusicVisibility),
-                                    (e.items = (0, y.wg)(
+                                    // for PulseSync: BEGIN share the original playlist snapshot with the active list
+                                    (e.initialItems = (0, y.wg)(
                                         a.tracks.map((e, t) => ({
                                             id: String(e.id),
                                             albumId: e.albumId || null,
@@ -8331,29 +8440,32 @@
                                             loadingState: A.G.IDLE,
                                         })),
                                     )),
-                                    (e.initialItems = (0, sc.HO)(e.items)),
+                                    (e.items = (0, y.wg)(e.initialItems)),
+                                    // for PulseSync: END share the original playlist snapshot with the active list
                                     l.setUnloadedEntitiesData(sy(e.items)),
                                     (null == n ? void 0 : n.checkExperiment(E.z.WebEditorsFeatures, 'on')) && s.editorFeature.getDuplicates(e.items),
                                     yield t.getTracksByRange({ startIndex: 0, endIndex: 10 })
                                 );
                             }),
+                            // for PulseSync: BEGIN guard playlist loads by user and kind
                             getPlaylistByUserIdAndKind: (0, y.L3)(function* (a) {
                                 let { userId: i, playlistKind: r, resumeStream: l = !1, trackMetaType: s, preloadedPlaylist: n } = a,
                                     { usersResource: o, modelActionsLogger: d } = (0, y._$)(e);
+                                const { signal } = requests;
                                 if (e.loadingState !== A.G.PENDING)
                                     try {
                                         e.loadingState = A.G.PENDING;
-                                        let a = n;
-                                        if (
-                                            (a || (a = yield o.getPlaylistWithTracksIds({ userId: i, playlistKind: r, resumeStream: l, trackMetaType: s })),
-                                            (e.uuid = null == a ? void 0 : a.playlistUuid),
-                                            'string' != typeof a.playlistUuid)
-                                        ) {
+                                        const a = n || (yield o.getPlaylistWithTracksIds({ userId: i, playlistKind: r, resumeStream: l, trackMetaType: s }, { signal }));
+                                        if (signal.aborted) return;
+                                        e.uuid = a?.playlistUuid;
+                                        if (typeof e.uuid !== 'string') {
                                             ((e.errorStatusCode = K.X1.NOT_FOUND), (e.loadingState = A.G.REJECT));
                                             return;
                                         }
-                                        (yield t.updateData(a), (e.loadingState = A.G.RESOLVE));
+                                        yield t.updateData(a);
+                                        if (!signal.aborted && e.loadingState === A.G.PENDING) e.loadingState = A.G.RESOLVE;
                                     } catch (t) {
+                                        if (signal.aborted) return;
                                         (d.error(t),
                                             t instanceof K.GX &&
                                                 (t.statusCode === K.X1.NOT_FOUND || t.statusCode === K.X1.BAD_REQUEST) &&
@@ -8361,17 +8473,22 @@
                                             (e.loadingState = A.G.REJECT));
                                     }
                             }),
+                            // for PulseSync: END guard playlist loads by user and kind
+                            // for PulseSync: BEGIN guard playlist loads by UUID
                             getPlaylistByUuid: (0, y.L3)(function* (a) {
                                 let { playlistUuid: i, richTracks: r = !1, resumeStream: l = !1, preloadedPlaylist: s } = a,
                                     { playlistResource: n, modelActionsLogger: o } = (0, y._$)(e);
-                                if (((e.uuid = i), e.loadingState !== A.G.PENDING))
+                                const { signal } = requests;
+                                if (e.loadingState !== A.G.PENDING)
                                     try {
+                                        e.uuid = i;
                                         e.loadingState = A.G.PENDING;
-                                        let a = s;
-                                        (a || (a = yield n.getPlaylist({ playlistUuid: i, resumeStream: l, richTracks: r })),
-                                            yield t.updateData(a),
-                                            e.loadingState !== A.G.IDLE && (e.loadingState = A.G.RESOLVE));
+                                        const a = s || (yield n.getPlaylist({ playlistUuid: i, resumeStream: l, richTracks: r }, { signal }));
+                                        if (signal.aborted) return;
+                                        yield t.updateData(a);
+                                        if (!signal.aborted && e.loadingState === A.G.PENDING) e.loadingState = A.G.RESOLVE;
                                     } catch (t) {
+                                        if (signal.aborted) return;
                                         (o.error(t),
                                             t instanceof K.GX &&
                                                 (t.statusCode === K.X1.NOT_FOUND || t.statusCode === K.X1.BAD_REQUEST) &&
@@ -8379,24 +8496,35 @@
                                             e.loadingState !== A.G.IDLE && (e.loadingState = A.G.REJECT));
                                     }
                             }),
+                            // for PulseSync: END guard playlist loads by UUID
+                            // for PulseSync: BEGIN cancel related playlist loads
                             getSimilarEntities: (0, y.L3)(function* (t) {
                                 let { playlistResource: a, modelActionsLogger: i } = (0, y._$)(e);
+                                const { signal } = requests;
                                 if (!e.similarEntities.isLoading)
                                     try {
                                         e.similarEntities.loadingState = eo.PENDING;
-                                        let i = yield a.getSimilarEntities(t);
+                                        let i = yield a.getSimilarEntities(t, { signal });
+                                        if (signal.aborted) return;
                                         ((e.similarEntities.data = en(i)), (e.similarEntities.loadingState = eo.RESOLVE));
                                     } catch (t) {
+                                        if (signal.aborted) return;
                                         (i.error(t), (e.similarEntities.loadingState = eo.REJECT));
                                     }
                             }),
+                            // for PulseSync: END cancel related playlist loads
                             updatePlaylistTrackByUuid: (0, y.L3)(function* (a) {
                                 let { playlistUuid: i, richTracks: r = !1, resumeStream: l = !1 } = a,
                                     { playlistResource: s, modelActionsLogger: n } = (0, y._$)(e);
-                                e.uuid = i;
+                                // for PulseSync: BEGIN guard playlist refreshes
+                                const { signal } = requests;
+                                // for PulseSync: END guard playlist refreshes
                                 try {
-                                    let a = yield s.getPlaylist({ playlistUuid: i, resumeStream: l, richTracks: r }),
+                                    // for PulseSync: BEGIN load tracks for the current playlist
+                                    let a = yield s.getPlaylist({ playlistUuid: i, resumeStream: l, richTracks: r }, { signal }),
                                         pulseSyncMigration_n_1 = [];
+                                    if (signal.aborted || e.uuid !== i) return;
+                                    // for PulseSync: END load tracks for the current playlist
                                     // for PulseSync: BEGIN preserve loaded playlist nodes across track reordering
                                     let itemsByTrack = new Map();
                                     for (let item of e.items) {
@@ -8430,6 +8558,9 @@
                                         t.setUnloadedEntitiesData(sy(e.items));
                                     }
                                 } catch (t) {
+                                    // for PulseSync: BEGIN ignore stale playlist refresh errors
+                                    if (signal.aborted || e.uuid !== i) return;
+                                    // for PulseSync: END ignore stale playlist refresh errors
                                     (n.error(t),
                                         t instanceof K.GX &&
                                             (t.statusCode === K.X1.NOT_FOUND || t.statusCode === K.X1.BAD_REQUEST) &&
@@ -8437,20 +8568,22 @@
                                         e.loadingState !== A.G.IDLE && (e.loadingState = A.G.REJECT));
                                 }
                             }),
+                            // for PulseSync: BEGIN preserve pending playlist row identity during drag and drop
                             moveTrack(t, a) {
-                                let i = (0, sc.HO)(e.items[t]);
+                                const i = e.items[t];
                                 if (
                                     !(t < 0) &&
                                     !(a < 0) &&
                                     !(t >= e.items.length) &&
                                     !(a >= e.items.length) &&
                                     i &&
-                                    (e.items.splice(t, 1), e.items.splice(a, 0, i), (0, y._n)(e))
+                                    ((0, y.Yo)(i), e.items.splice(a, 0, i), (0, y._n)(e))
                                 ) {
                                     let { sonataState: t } = (0, v.M)(e);
                                     t.setUnloadedEntitiesData(sy(e.items));
                                 }
                             },
+                            // for PulseSync: END preserve pending playlist row identity during drag and drop
                             removeTracksFromItems(t, a) {
                                 if ((e.items.splice(t, a), (0, y._n)(e))) {
                                     let { sonataState: t } = (0, v.M)(e);
@@ -8463,7 +8596,10 @@
                             setShouldShowTrailerOnboarding(t) {
                                 e.shouldShowTrailerOnboarding = t;
                             },
+                            // for PulseSync: BEGIN release playlist requests and snapshots on reset
                             reset() {
+                                requests.abort();
+                                requests = new AbortController();
                                 let { sonataState: t } = (0, v.M)(e);
                                 (t.resetUnloadedEntitiesData(),
                                     (e.uuid = null),
@@ -8476,8 +8612,10 @@
                                     e.search.setText(''),
                                     e.search.reset(),
                                     e.filters.reset(),
-                                    e.destroyItems([e.meta, e.items, e.initialItems, e.similarPlaylists]));
+                                    (e.initialItems = []),
+                                    e.destroyItems([e.meta, e.items, e.similarPlaylists]));
                             },
+                            // for PulseSync: END release playlist requests and snapshots on reset
                             refresh() {
                                 var a, i;
                                 (null == (a = e.meta) ? void 0 : a.uuid) &&
